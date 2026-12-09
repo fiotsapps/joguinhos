@@ -1,0 +1,335 @@
+/* jogoEncaixe.js - jogo "encaixe" (fases encaixe01, encaixe02...)
+   Grupos no PSB: area (camada), drag, dragSombra, target, origem, desenhoMostrar, desenhoPreview (opcional), cenario, olhos (opcional).
+   Pecas numeradas (layer0, layer1...): so encaixa layerN no targetN e revela desenhoMostrar layerN.
+   drag_final (no lugar do grupo drag): muda o comportamento. O desenhoMostrar NAO e usado: no match a propria peca vai para o target e
+          fica la (nao esconde), desenhada na ordem de empilhamento do grupo drag_final no PSB. O resto (origem, etapas, sombra, preview) igual.
+   desenhoPreview_alvo (no lugar do desenhoPreview): igual ao desenhoPreview (sprites visiveis desde o inicio; o sprite N some no match da peca N),
+          mas a peca N, ao encaixar, vai para o target e FICA la, desenhada no z do sprite N dentro desse grupo. O desenhoMostrar NAO e usado.
+          Pecas sem sprite de mesmo numero ficam por cima de tudo (ou no z do drag_final, se existir).
+   desenhoPreview (grupo, opcional): sprites numerados (layer0, layer1...) visiveis desde o inicio, na posicao do PSB; no match da
+          peca N, o sprite N some. Sprites sem peca de mesmo numero ficam sempre visiveis.
+   origem = slots/etapas (6 drag e 3 origem = 2 etapas). As marcas de origem nao sao desenhadas.
+   dragSombra: 1 imagem so (e varias pecas) = sombra compartilhada; mesma quantidade = uma sombra por peca.
+   cenario_0, cenario_1... (grupo-marcador): o conteudo vem de fundo/cenario_N.psb do projeto (o que estiver dentro do grupo e ignorado).
+   cenario: aceita os coringas de nome (_anim_rot360, _anim_mov, grupos _anim_seq... - lista no topo do core.js); os sem "Loop" so tocam com toque/clique em cima.
+   pivotAnim_grpN (camada, opcional): ponto onde entra uma animacao sorteada de animacoes/grupoN (animacoes.js), sempre desenhada POR CIMA de tudo;
+          as sem "Loop" ativam com toque/clique (ver tambem ANIM_ATIVAR).
+   ui (opcional): botoes. btnVolta = voltar ao menu de onde o jogo foi chamado (jogo.html decide o destino via aoVoltar).
+   olhos: sprites de olho FECHADO; piscam so quando o jogo termina. Cada filho direto do grupo e uma
+          "cabeca": sprite solto = um olho; subgrupo = olhos que piscam juntos (ex.: os dois olhos de um personagem).
+   Sons (pasta audioFX): pecaToque, pecaMatch, pecaVolta, destaqueDesenho (ao fim do zoom de destaque).
+   Voz: core.tocarVoz() junto com o destaque (arquivo definido em audioVoz/vozes.txt, por nome da fase).
+   Parabens: core.congrats (pasta congratulations). */
+
+(() => {   // escopo proprio: o index.html carrega todas as cenas juntas
+VERSOES.jogoEncaixe = '2.12';
+
+const TOL_MIN = 100, TOL_ESC = 0.7;        // tolerancia do encaixe (generosa, para criancas)
+const SOMBRA_DESLOC = { x: 8, y: 12 };     // usado se a sombra estiver alinhada com a peca (ou for compartilhada)
+const ROT_ORIGEM = 5;                      // as pecas ficam na origem giradas ao acaso entre -N e +N graus; ao pegar endireitam, ao voltar para a origem giram de novo (a mesma inclinacao)
+const SOMBRA_ALPHA = 0.3;                  // opacidade da sombra
+const ZOOM_GRUPO = 1.1;                    // destaque ao completar TODAS as pecas
+const ZOOM_PAUSA = 0.1;                    // segundos que o zoom fica no maximo antes de reduzir (0 = reduz na hora)
+const DESTAQUE_PARTICULAS = { n: 40, tam: [14, 30] };   // explosao no centro do grupo quando o zoom volta ao normal
+const ZOOM_VOLTA = 0.3;                    // duracao da reducao (com movimento)
+const ETAPA_ATRASO = 0.35;                 // segundos entre encaixar a ultima peca de uma etapa e as novas pecas comecarem a aparecer (era 0.7)
+const ETAPA_ENTRADA = 0.2;                 // duracao da animacao de entrada das pecas da nova etapa (era 0.35)
+const ANIM_ATIVAR = 'nunca';               // quando ativar as animacoes de animacoes/: 'peca' = a cada peca que encaixa, 'completo' = ao completar todas (junto com a explosao do destaque), 'nunca'
+const BTN_PAD = 30;                        // area de toque do btnVolta e maior que o desenho (px)
+const BTN_PRESS = 0.9;                     // escala do botao enquanto esta pressionado
+const VOLTA_PERTO = 90;                    // solta a esta distancia da origem = sem som de "volta"
+// destaque do btnVolta assim que os parabens comecam a sair da tela visivel (igual ao btnFrente do aprendaHistoria)
+const VOLTA_ATRASO = 0.8;                  // segundos entre os parabens comecarem a sair e o destaque do btnVolta aparecer
+const PULSO_ZOOM = 0.12, PULSO_SEG = 1.1;  // pulsa: quanto cresce / segundos de cada ciclo
+const PARTICULAS_SEG = 0.9;                // intervalo das particulas em volta do botao
+const PARTICULAS = { n: 14, vel: [150, 450], vida: [0.5, 0.9] };
+
+const achaNoPorNome = (lista, k) => { for (const n of lista) {
+  if (chave(n.name).trim() === k) return n;
+  if (n.children) { const r = achaNoPorNome(n.children, k); if (r) return r; } } return null; };
+
+class Encaixe {
+  // opcoes: fase = nome da fase (grava o progresso), aoVoltar = o que fazer ao tocar no btnVolta
+  constructor(core, aoConcluir, { fase = null, aoVoltar = null } = {}) {
+    this.core = core; this.aoConcluir = aoConcluir; this.fase = fase; this.aoVoltar = aoVoltar; this.seg = null; this.travado = false; this.zoom = null;
+    const g = n => core.grupo(n);
+    const gAlvo = g('desenhoPreview_alvo');
+    this.dragFinal = !!g('drag_final');
+    this.numsAlvoZ = new Set(gAlvo ? [...core.porNumero(gAlvo).keys()] : []);   // numeros que tem sprite em desenhoPreview_alvo (z da peca encaixada)
+    this.modoFinal = this.dragFinal || !!gAlvo;        // a peca fica no target (sem desenhoMostrar)
+    const drag = core.porNumero(g(this.dragFinal ? 'drag_final' : 'drag')), sombra = core.porNumero(g('dragSombra')),
+          alvo = core.porNumero(g('target')), desenho = this.modoFinal ? new Map() : core.porNumero(g('desenhoMostrar'));
+    const sombrasLista = core.folhas(g('dragSombra'));
+    // 1 sombra para varias pecas = a mesma sombra serve para todas
+    const sombraUnica = sombrasLista.length === 1 && drag.size > 1 ? sombrasLista[0] : null;
+    const origem = [...core.porNumero(g('origem'))].sort((a, b) => a[0] - b[0]).map(x => x[1]);
+    const nums = embaralhar([...drag.keys()]);        // mistura quais pecas caem em cada etapa e slot
+    const k = origem.length || nums.length;           // pecas por etapa
+    this.etapas = Math.ceil(nums.length / k);
+    this.pecas = nums.map((n, i) => {
+      const s = drag.get(n), o = origem[i % k] || s, sb = sombraUnica || sombra.get(n);
+      const rs = Math.min(o.width / s.width, o.height / s.height);   // repouso: tamanho da origem
+      let sd = null;
+      if (sb) {
+        const dx = sb.center_x - s.center_x, dy = sb.center_y - s.center_y;
+        sd = sombraUnica || (Math.abs(dx) < 4 && Math.abs(dy) < 4) ? SOMBRA_DESLOC : { x: dx, y: dy };
+      }
+      return { n, s, sombra: sb, sd, alvo: alvo.get(n), desenho: desenho.get(n),
+               etapa: Math.floor(i / k), rx: o.center_x, ry: o.center_y, rs,
+               cx: o.center_x, cy: o.center_y, escala: rs, alpha: 0, pop: 1,
+               rot0: 0, rot: 0,
+               estado: 'espera', sombraOn: false };
+    });
+    for (const p of this.pecas) p.rot = p.rot0 = (Math.random() * 2 - 1) * ROT_ORIGEM * Math.PI / 180;   // inclinacao propria de cada peca na origem
+    this.mapa = new Map(this.pecas.map(p => [p.n, p]));
+
+    // olhos fechados (opcional): piscam quando o jogo termina (Piscar, no core.js)
+    this.olhosOn = false;
+    this.voltaDestaque = false; this.tempoDestaque = 0; this.proximaParticula = 0;
+    this.olhos = new Piscar(core, g('olhos'));
+
+    // camadas na ordem do PSB (fundo -> topo), para manter o z original
+    this.camadas = [];
+    const walk = lista => {
+      for (const no of lista) {
+        if (no.type === 'group') {
+          const nome = /^cenario_\d+$/.test(chave(no.name).trim()) ? 'cenario' : chave(no.name);   // cenario_N = fundo/cenario_N (core.carregarFundos)
+          if (nome === 'drag_final') { if (this.dragFinal) this.camadas.push({ tipo: 'dragfinal', sprites: core.folhas(no), no }); }
+          else if (nome === 'desenhopreview_alvo') this.camadas.push({ tipo: 'previewalvo', sprites: core.folhas(no), no });
+          else if (['cenario', 'target', 'desenhomostrar', 'desenhopreview'].includes(nome)) { if (!(this.modoFinal && nome === 'desenhomostrar')) this.camadas.push({ tipo: nome, sprites: core.folhas(no), no }); }
+          else if (!['drag', 'dragsombra', 'origem', 'olhos', 'ui'].includes(nome)) walk(no.children);
+        }
+      }
+    };
+    walk(core.data.layers);
+
+    // ui: desenhada por cima de tudo; btnVolta (sprite ou grupo) e o botao de voltar
+    const gui = g('ui');
+    this.ui = gui ? core.folhas(gui) : [];
+    const achaNo = (lista, k) => { for (const n of lista) {
+      if (chave(n.name) === k) return n;
+      if (n.children) { const r = achaNo(n.children, k); if (r) return r; } } return null; };
+    const nb = gui && achaNo(gui.children, 'btnvolta');
+    this.btn = null;
+    if (nb) {
+      const sprites = nb.children ? core.folhas(nb) : [nb];
+      const x0 = Math.min(...sprites.map(s => s.center_x - s.width / 2)), x1 = Math.max(...sprites.map(s => s.center_x + s.width / 2));
+      const y0 = Math.min(...sprites.map(s => s.center_y - s.height / 2)), y1 = Math.max(...sprites.map(s => s.center_y + s.height / 2));
+      this.btn = { sprites, x0, x1, y0, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, k: 1, press: false, dentro: false };
+    }
+
+    this.etapa = -1; this.proximaEtapa();
+  }
+
+  ativarAnimacoes() { this.core.animacoes?.ativar(); this.core.ativarCenario(); }   // pivotAnim (animacoes/) + coringas sem Loop do cenario
+
+  dentroBtn(x, y) {
+    const b = this.btn;
+    return !!b && x >= b.x0 - BTN_PAD && x <= b.x1 + BTN_PAD && y >= b.y0 - BTN_PAD && y <= b.y1 + BTN_PAD;
+  }
+  voltar() {   // para voz e musica e entrega o resto ao jogo.html (que sabe qual menu chamou)
+    if (!this.aoVoltar) return;
+    this.travado = this.saiu = true; this.core.sairDaTela(); this.aoVoltar();
+  }
+
+  proximaEtapa() {
+    this.etapa++;
+    if (this.etapa >= this.etapas) { this.aoConcluir?.(); return; }   // a festa ja foi feita pelos parabens
+    this.pecas.filter(p => p.etapa === this.etapa).forEach(p => {
+      p.estado = 'ativa'; p.escala = p.rs * 0.4; p.alpha = 0;
+      this.core.tween(p, { escala: p.rs, alpha: 1 }, ETAPA_ENTRADA, 'outBack');
+    });
+  }
+
+  colisores() {   // btnVolta e as pecas que podem ser pegas (mesmo retangulo usado no toque)
+    const b = this.btn, out = b ? [{ x: b.x0 - BTN_PAD, y: b.y0 - BTN_PAD, w: b.x1 - b.x0 + 2 * BTN_PAD, h: b.y1 - b.y0 + 2 * BTN_PAD }] : [];
+    if (!this.travado)
+      for (const p of this.pecas) if (p.estado === 'ativa' || p.estado === 'arrastando') {
+        const w = p.s.width * p.escala, h = p.s.height * p.escala;
+        out.push({ x: p.cx - w / 2, y: p.cy - h / 2, w, h });
+      }
+    return out;
+  }
+
+  aoPressionar(x, y) {
+    if (this.dentroBtn(x, y)) {        // o botao funciona sempre, ate durante os parabens
+      this.btn.press = this.btn.dentro = true; this.core.tween(this.btn, { k: BTN_PRESS }, 0.08);
+      this.core.som('pecaToque'); return;      // clique do btnVolta
+    }
+    if (this.seg) return;
+    if (this.travado) { this.core.tocarCena(x, y); return; }   // fase concluida: a cena continua interativa
+    // toque: so uma peca por vez; enquanto outra ainda encaixa/volta, nao pega outra
+    if (this.core.tipoPtr === 'touch' &&
+        this.pecas.some(q => q.estado === 'arrastando' || q.estado === 'encaixando' || q.estado === 'voltando')) return;
+    for (const p of [...this.pecas].reverse()) {
+      if (p.estado !== 'ativa') continue;
+      const w = p.s.width * p.escala, h = p.s.height * p.escala;
+      const u = (x - (p.cx - w / 2)) / w, v = (y - (p.cy - h / 2)) / h;
+      if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+      this.seg = { p, u, v }; p.estado = 'arrastando'; p.sombraOn = true;
+      this.pecas.splice(this.pecas.indexOf(p), 1); this.pecas.push(p);   // fica por cima
+      this.core.tween(p, { escala: 1, rot: 0 }, 0.12);                  // tamanho real e reta ao tocar
+      this.core.som('pecaToque');
+      this.aoMover(x, y); return;
+    }
+    this.core.tocarCena(x, y);   // nao pegou peca: toque nas animacoes interativas
+  }
+
+  aoMover(x, y) {
+    if (this.btn?.press) {             // saiu de cima do botao com o dedo = cancela o toque
+      const d = this.dentroBtn(x, y);
+      if (d !== this.btn.dentro) { this.btn.dentro = d; this.core.tween(this.btn, { k: d ? BTN_PRESS : 1 }, 0.08); }
+      return;
+    }
+    if (!this.seg) return;
+    const { p, u, v } = this.seg;
+    p.cx = x + (0.5 - u) * p.s.width; p.cy = y + (0.5 - v) * p.s.height;
+  }
+
+  aoSoltar(x, y) {
+    if (this.btn?.press) {
+      const b = this.btn, dentro = this.dentroBtn(x, y); b.press = false;
+      this.core.tween(b, { k: 1 }, 0.15, 'outBack');
+      if (dentro) this.voltar();
+      return;
+    }
+    if (!this.seg) return;
+    const { p } = this.seg; this.seg = null; p.sombraOn = false;     // sombra some ao soltar
+    const t = p.alvo, c = this.core;
+    const tol = t ? Math.max(TOL_MIN, TOL_ESC * Math.max(t.width, t.height)) : 0;
+    if (t && Math.hypot(p.cx - t.center_x, p.cy - t.center_y) <= tol) {
+      p.estado = 'encaixando';
+      c.som('pecaMatch');                                         // toca na hora de soltar, sem esperar o deslize
+      c.tween(p, { cx: t.center_x, cy: t.center_y, escala: 1, rot: 0 }, 0.14, 'outQuad', () => this.encaixou(p));
+    } else {
+      p.estado = 'voltando';
+      if (Math.hypot(p.cx - p.rx, p.cy - p.ry) > VOLTA_PERTO) c.som('pecaVolta');   // perto da origem: silencio
+      c.tween(p, { cx: p.rx, cy: p.ry, escala: p.rs, rot: p.rot0 }, 0.25, 'outQuad', () => { p.estado = 'ativa'; });
+    }
+  }
+
+  encaixou(p) {
+    if (ANIM_ATIVAR === 'peca') this.ativarAnimacoes();           // match: animacoes e coringas do cenario tocam
+    p.estado = 'encaixada'; p.pop = 0.6;
+    this.core.tween(p, { pop: 1 }, 0.35, 'outBack');
+    this.core.burst(p.alvo.center_x, p.alvo.center_y);
+    if (this.pecas.filter(q => q.etapa === this.etapa).every(q => q.estado === 'encaixada')) {
+      if (this.etapa + 1 >= this.etapas) {             // todas as pecas de todas as etapas
+        this.travado = true;   // a festa final toma a tela
+        if (this.fase && typeof Progresso !== 'undefined') Progresso.concluir(this.fase);   // salva no disco: fase concluida
+        setTimeout(() => this.destacar(), 450);        // espera o "pop" da ultima peca assentar
+      } else setTimeout(() => this.proximaEtapa(), ETAPA_ATRASO * 1000);
+    }
+  }
+
+  // match completo (todas as pecasDrag): zoom leve em todas juntas, como um grupo, e volta ao normal
+  destacar() {
+    const ps = this.pecas.filter(q => q.alvo);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const q of ps) {
+      const a = q.alvo;
+      x0 = Math.min(x0, a.center_x - a.width / 2); x1 = Math.max(x1, a.center_x + a.width / 2);
+      y0 = Math.min(y0, a.center_y - a.height / 2); y1 = Math.max(y1, a.center_y + a.height / 2);
+    }
+    const c = this.core;
+    // aumenta "seco" (sem movimento, pula direto para o zoom) e depois reduz com movimento
+    const z = this.zoom = { gx: (x0 + x1) / 2, gy: (y0 + y1) / 2, k: ZOOM_GRUPO };
+    setTimeout(() =>
+      c.tween(z, { k: 1 }, ZOOM_VOLTA, 'outQuad', () => {
+        this.zoom = null; c.som('destaqueDesenho');                         // som ao voltar ao normal
+        c.burst(z.gx, z.gy, DESTAQUE_PARTICULAS);                          // particulas bem no centro do grupo de desenhos
+        if (ANIM_ATIVAR === 'completo') this.ativarAnimacoes();
+        c.tocarVoz();                                                      // voz da fase (audioVoz/vozes.txt); a musica abaixa enquanto fala
+        this.finalizar();
+      }),
+      ZOOM_PAUSA * 1000);
+  }
+
+  finalizar() {
+    this.olhosOn = true;                                        // olhos comecam a piscar
+    this.core.congrats.tocar(() => { this.travado = false; this.aoConcluir?.(); }, () => setTimeout(() => this.destacarVolta(), VOLTA_ATRASO * 1000));
+  }
+
+  // parabens comecaram a sair da tela: o btnVolta aparece com zoom, pulsa e solta particulas ate a crianca tocar nele
+  destacarVolta() {
+    const b = this.btn; if (!b || this.voltaDestaque || this.saiu) return;
+    this.voltaDestaque = true; this.tempoDestaque = 0; this.proximaParticula = 0;
+    b.k = 0.2; this.core.tween(b, { k: 1 }, 0.4, 'outBack');
+    if (this.core.ac?.state === 'running') this.core.som('pecaMatch');
+  }
+
+  atualizar(dt) {
+    if (this.olhosOn) this.olhos.atualizar(dt);
+    if (this.voltaDestaque && this.btn) {
+      this.tempoDestaque += dt;
+      if (this.tempoDestaque >= this.proximaParticula) {
+        this.core.burst(this.btn.cx, this.btn.cy, PARTICULAS);
+        this.proximaParticula = this.tempoDestaque + PARTICULAS_SEG;
+      }
+    }
+  }
+
+  desenharFixa(p) {   // peca encaixada que permanece no target (modo drag_final / desenhoPreview_alvo), com o zoom em grupo do final
+    const z = this.zoom;
+    this.core.desenhar(p.s, z ? { cx: z.gx + (p.cx - z.gx) * z.k, cy: z.gy + (p.cy - z.gy) * z.k, escala: p.pop * z.k }
+                             : { cx: p.cx, cy: p.cy, escala: p.pop });
+  }
+
+  desenhar() {
+    const c = this.core, z = this.zoom;
+    if (this.btn) c.ancorar(this.btn);                 // btnVolta colado na borda da tela
+    for (const cam of this.camadas) {
+      if (cam.tipo === 'cenario') { c.desenharCenario(cam.no); continue; }
+      if (cam.tipo === 'desenhopreview') {   // visivel desde o inicio; some quando a peca de mesmo numero encaixa
+        for (const s of cam.sprites) if (this.mapa.get(numeroDe(s.name))?.estado !== 'encaixada') c.desenhar(s);
+        continue;
+      }
+      if (cam.tipo === 'dragfinal') {   // peca encaixada fica no target, no z do grupo drag_final
+        for (const s of cam.sprites) {
+          const p = this.mapa.get(numeroDe(s.name));
+          if (p?.estado === 'encaixada' && !this.numsAlvoZ.has(p.n)) this.desenharFixa(p);
+        }
+        continue;
+      }
+      if (cam.tipo === 'previewalvo') {     // sprite visivel ate o match; depois a peca ocupa o z dele
+        for (const s of cam.sprites) {
+          const p = this.mapa.get(numeroDe(s.name));
+          if (p?.estado === 'encaixada') this.desenharFixa(p); else c.desenhar(s);
+        }
+        continue;
+      }
+      for (const s of cam.sprites) {
+        const p = this.mapa.get(numeroDe(s.name));
+        if (!p) continue;
+        if (cam.tipo === 'desenhomostrar' && p.estado === 'encaixada') {
+          const gz = z;                                       // zoom em grupo ao redor do centro de todas as pecas
+          c.desenhar(s, gz
+            ? { cx: gz.gx + (s.center_x - gz.gx) * gz.k, cy: gz.gy + (s.center_y - gz.gy) * gz.k, escala: p.pop * gz.k }
+            : { escala: p.pop });
+        }
+      }
+    }
+    if (this.olhosOn) this.olhos.desenhar();
+    for (const p of this.pecas) {                     // pecas sempre por cima
+      if (p.estado === 'encaixada' && this.modoFinal && !this.dragFinal && !this.numsAlvoZ.has(p.n)) this.desenharFixa(p);   // sem z proprio: fica por cima
+      if (p.estado === 'espera' || p.estado === 'encaixada') continue;
+      if (p.sombraOn && p.sombra) {
+        const k = p.escala;
+        c.desenhar(p.sombra, { cx: p.cx + p.sd.x * k, cy: p.cy + p.sd.y * k, escala: k, rot: p.rot, alpha: p.alpha * SOMBRA_ALPHA });
+      }
+      c.desenhar(p.s, { cx: p.cx, cy: p.cy, escala: p.escala, rot: p.rot, alpha: p.alpha });
+    }
+    if (this.voltaDestaque) c.desenharParticulas();     // particulas por baixo do btnVolta
+    const b = this.btn;                                // ui por cima de tudo
+    const pulso = this.voltaDestaque ? 1 + PULSO_ZOOM * (1 - Math.cos(this.tempoDestaque / PULSO_SEG * Math.PI * 2)) / 2 : 1;
+    for (const s of this.ui)
+      if (b && b.sprites.includes(s)) {
+        const ox = b.orig.cx, oy = b.orig.cy, e = b.k * b.f * pulso;   // centro original do PSB; f = tamanho fixo
+        c.desenhar(s, { cx: b.cx + (s.center_x - ox) * e, cy: b.cy + (s.center_y - oy) * e, escala: e });
+      } else c.desenhar(s);
+  }
+}
+Encaixe.audios = ['pecaMatch', 'pecaToque', 'pecaVolta', 'destaqueDesenho'];
+
+window.Encaixe = Encaixe;
+})();

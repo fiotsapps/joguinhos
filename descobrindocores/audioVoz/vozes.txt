@@ -1,0 +1,13 @@
+# fase = arquivo de voz (gerado pelo criador de jogos)
+colorir01 = jesus_Jesus_e_seu_melhor_amigo.wav
+colorir02 = jesus_lembre_se_Deus_te_ama_muito.wav
+colorir03 = motivacional_vc_e_incrivel.wav
+colorir04 = jesus_toque_com_alegria_para_louvar_a_Deus.wav
+colorir05 = motivacional_vc_esta_ficando_muito_bom.wav
+colorir06 = jesus_todo_dia_com_Jesus_e_um_dia_feliz.wav
+colorir07 = motivacional_vc_conseguiu.wav
+colorir08 = jesus_cante_suas_cancoes_para_Deus.wav
+colorir09 = motivacional_vc_e_incrivel.wav
+colorir10 = jesus_Deus_te_ama_hoje_e_sempre.wav
+colorir11 = motivacional_parabens.wav
+colorir12 = motivacional_vc_conseguiu.wav
