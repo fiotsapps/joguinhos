@@ -1,0 +1,144 @@
+/* estilo.css - tema do site. As cores vem do config.json (--primaria, --secundaria, --texto, --cartao). */
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; overflow-y: scroll; scrollbar-gutter: stable; }   /* barra de rolagem sempre reservada: logo e conteudo nao pulam entre paginas curtas e longas */
+body {
+  margin: 0; background-color: #e6f5fd; color: var(--texto, #1f3b57);
+  font: 18px/1.55 var(--fonte, ui-rounded, "Arial Rounded MT Bold", "Trebuchet MS", "Segoe UI", system-ui, sans-serif);
+}
+img { max-width: 100%; display: block; }
+h1, h2, h3 { line-height: 1.2; margin: 0 0 .5em; }
+h1 { font-size: clamp(1.7rem, 4vw, 2.4rem); }
+h2 { font-size: clamp(1.5rem, 3.4vw, 2rem); color: var(--primaria, #f77220); text-align: center; }
+h3 { font-size: 1.25rem; }
+a { color: var(--secundaria, #2f7fc1); }
+:focus-visible { outline: 4px solid var(--secundaria, #2f7fc1); outline-offset: 3px; }
+
+/* topo */
+.topo { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: 8px; text-align: center; max-width: 1120px; margin: 0 auto; padding: 18px 16px 6px; }   /* mesma largura do conteudo: os icones alinham com a borda das caixas */
+.topo nav { grid-column: 1 / -1; }
+.redes { justify-self: end; display: flex; gap: 8px; }
+.rede { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--primaria, #f77220); color: #fff; transition: transform .1s; }
+.rede svg { width: 22px; height: 22px; }
+.rede:hover { transform: translateY(-2px); }
+@media (max-width: 640px) { .topo { grid-template-columns: 40px minmax(0, 1fr) 40px; column-gap: 6px; } .logo { display: block; } .redes { flex-direction: column; justify-self: end; gap: 6px; } }
+@media (max-width: 480px) { .rede { width: 32px; height: 32px; } .rede svg { width: 18px; height: 18px; } .redes { gap: 6px; } }
+.logo { display: inline-block; text-decoration: none; }
+.logo img { max-height: 150px; width: auto; margin: 0 auto; }
+.logo-texto { font-size: clamp(2rem, 6vw, 3rem); font-weight: 800; color: var(--primaria, #f77220); }
+.menu { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 14px 0 0; padding: 0; list-style: none; }
+.menu a {
+  display: block; padding: 7px 17px; border-radius: 999px; text-decoration: none; font-weight: 800; font-size: .7em;
+  background: var(--cartao, #fff); color: var(--texto, #1f3b57); border: 3px solid var(--primaria, #f77220);
+}
+.menu a:hover, .menu a[aria-current=page] { background: var(--primaria, #f77220); color: #fff; }
+
+/* conteudo */
+main { max-width: 1120px; margin: 0 auto; padding: 14px 16px 40px; display: grid; gap: 26px; }
+.secao { background: rgba(255, 255, 255, .94); border: 3px solid rgba(0, 0, 0, .06); border-radius: 28px; padding: clamp(16px, 3vw, 30px); }
+.grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px; }
+.chamada, .ver-todos { text-align: center; }
+
+/* botoes */
+.botao {
+  display: inline-block; border: 0; cursor: pointer; font: inherit; font-size: .7em; font-weight: 800; text-decoration: none;
+  padding: .67em 1.44em; border-radius: 999px; background: var(--primaria, #f77220); color: #fff;
+  transition: transform .1s;
+}
+.botao:hover { transform: translateY(-2px); }
+.botao:active { transform: translateY(2px); }
+.botao.claro { background: var(--cartao, #fff); color: var(--texto, #1f3b57); border: 2px solid var(--primaria, #f77220); padding: .5em 1.2em; }
+
+/* carrossel */
+.carrossel { position: relative; border-radius: 28px; overflow: hidden; border: 4px solid var(--cartao, #fff); background: #000; }
+.slides { position: relative; aspect-ratio: var(--ar, 16 / 7); }
+.slide { position: absolute; inset: 0; margin: 0; opacity: 0; visibility: hidden; transition: opacity .6s, visibility 0s .6s; }
+.slide.ativo { opacity: 1; visibility: visible; z-index: 1; transition: opacity .6s; }
+.slide img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.slide-botao { position: absolute; left: clamp(14px, 4vw, 48px); bottom: clamp(30px, 6vw, 56px); z-index: 2; font-size: clamp(.75rem, 1.7vw, 1.05rem);
+  max-width: 9em; text-align: center; line-height: 1.2; text-wrap: balance; border-radius: 1.1em; padding: .6em 1.2em; }
+.seta {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 36px; height: 36px; border-radius: 50%;
+  border: 2px solid #fff; background: rgba(0, 0, 0, .35); color: #fff; font-size: 1.4rem; line-height: 1; cursor: pointer;
+}
+.seta.ant { left: 12px; } .seta.prox { right: 12px; }
+.pontos { position: absolute; left: 0; right: 0; bottom: 10px; z-index: 2; display: flex; gap: 8px; justify-content: center; }
+.pontos button { width: 14px; height: 14px; padding: 0; border-radius: 50%; border: 2px solid #fff; background: rgba(0, 0, 0, .3); cursor: pointer; }
+.pontos button.ativo { background: #fff; }
+.carrossel.unico .seta, .carrossel.unico .pontos { display: none; }
+@media (max-width: 640px) { .slides { aspect-ratio: var(--ar-cel, var(--ar, 1 / 1)); } }   /* celular: carrossel mais quadrado */
+
+/* turminha (pagina propria) */
+.so-leitor { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.chips { justify-content: center; margin-top: 8px; }
+h1 { text-align: center; color: var(--primaria, #f77220); }
+.turma { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 22px; }   /* 3 por linha no computador, 1 no celular */
+.personagem { text-align: center; background: var(--cartao, #fff); border-radius: 24px; padding: 14px 14px 18px; border: 3px dashed var(--primaria, #f77220); }
+.rosto { width: 100%; height: auto; aspect-ratio: 1 / 1; margin: 0 0 12px; border-radius: 20px; object-fit: cover; border: 5px solid var(--secundaria, #2f7fc1); background: #fff; }   /* quadrado, ocupa toda a largura do cartao */
+.personagem h3 { color: var(--secundaria, #2f7fc1); }
+.texto p { margin: 0 0 .6em; }
+
+/* joguinhos */
+.cartao-jogo, .cartao-baixar {
+  display: flex; flex-direction: column; gap: 6px; text-align: center; text-decoration: none; color: inherit;
+  background: var(--cartao, #fff); border: 3px solid var(--primaria, #f77220); border-radius: 24px; padding: 12px;
+}
+.cartao-jogo:hover { transform: translateY(-3px); }
+.cartao-jogo h3, .cartao-baixar h3 { margin: 4px 0 0; }
+.cartao-jogo p { margin: 0; font-size: .95rem; }
+.cartao-jogo .botao { margin: auto auto 0; }
+.capa-jogo, .previa { aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: #d4eefb; display: grid; place-items: center; }
+.capa-jogo img, .previa img { width: 100%; height: 100%; object-fit: cover; }
+.sem-capa { font-size: 3rem; }
+.cartao-baixar .previa { aspect-ratio: 210 / 297; }   /* A4 em pe */
+.cartao-baixar .previa img { object-fit: contain; background: #fff; }
+.ext-grande { font-size: 2.2rem; font-weight: 800; color: var(--secundaria, #2f7fc1); }
+.meta { margin: 0 0 6px; font-size: .9rem; opacity: .75; }
+.cartao-baixar .botao { margin: auto auto 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 10px; }
+.chip { padding: 4px 13px; border-radius: 999px; background: var(--secundaria, #2f7fc1); color: #fff; text-decoration: none; font-weight: 800; font-size: .7em; }
+
+/* atividades: no celular em pe, duas colunas */
+@media (max-width: 640px) {
+  .grade-atividades { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .grade-atividades .cartao-baixar { padding: 8px; border-radius: 18px; border-width: 2px; }
+  .grade-atividades .cartao-baixar h3 { font-size: 1rem; overflow-wrap: anywhere; }
+  .grade-atividades .meta { font-size: .8rem; }
+  .grade-atividades .previa { border-radius: 12px; }
+}
+
+/* palco do jogo: sempre na proporcao do jogo (--ar / --prop vem da pagina), cabendo na altura da tela */
+.jogo .descricao { margin-top: 0; }
+/* o palco abraca o quadro (sem faixas) e tem a cor da borda por tras, assim nao aparece filete escuro nos cantos arredondados */
+.palco { display: block; margin: 0 auto; width: min(100%, calc((100vh - 220px) * var(--prop, 1.7778))); background: var(--primaria, #f77220); border-radius: 20px; overflow: hidden; border: 4px solid var(--primaria, #f77220); }
+@supports (height: 100dvh) { .palco { width: min(100%, calc((100dvh - 220px) * var(--prop, 1.7778))); } }
+.quadro { position: relative; width: 100%; aspect-ratio: var(--ar, 16 / 9); }
+.quadro iframe, .capa { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.quadro iframe { background: #111; }
+.capa { padding: 0; cursor: pointer; display: grid; place-items: center; }
+.capa img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.jogar {
+  position: relative; padding: 10px 24px; border-radius: 999px; font: inherit; font-size: clamp(.85rem, 2.1vw, 1.4rem); font-weight: 800;
+  background: var(--primaria, #f77220); color: #fff;
+}
+.capa:hover .jogar { transform: scale(1.06); }
+.barra-jogo { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 16px; }
+.dica-girar { display: none; text-align: center; margin: 12px 0 0; font-weight: 800; }
+@media (orientation: portrait) and (max-width: 700px) { .dica-girar { display: block; } }
+
+/* tela cheia (o navegador, ou o plano B em CSS no iPhone) */
+.sair-cheia { position: absolute; top: 10px; right: 10px; z-index: 5; padding: 6px 12px; border-radius: 999px; border: 0; font: inherit; font-size: .7em; font-weight: 800; background: rgba(255, 255, 255, .92); cursor: pointer; }
+.palco.tela-cheia { position: fixed; inset: 0; z-index: 100; width: auto; margin: 0; display: grid; place-items: center; background: #000; border-radius: 0; border: 0; }
+.palco.tela-cheia .quadro { width: min(100vw, calc(100vh * var(--prop, 1.7778))); }
+.palco:fullscreen { width: 100%; margin: 0; display: grid; place-items: center; background: #000; border-radius: 0; border: 0; }
+.palco:fullscreen .quadro { width: min(100vw, calc(100vh * var(--prop, 1.7778))); }
+.palco:-webkit-full-screen { width: 100%; margin: 0; display: grid; place-items: center; background: #000; border-radius: 0; border: 0; }
+.palco:-webkit-full-screen .quadro { width: min(100vw, calc(100vh * var(--prop, 1.7778))); }
+body.sem-rolagem { overflow: hidden; }
+
+.rodape { text-align: center; padding: 18px 12px 30px; font-size: .9rem; }
+.rodape p { display: inline-block; margin: 0; padding: 6px 18px; border-radius: 999px; background: rgba(255, 255, 255, .85); }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .slide, .botao, .cartao-jogo { transition: none; }
+}
