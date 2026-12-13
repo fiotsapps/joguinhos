@@ -5,6 +5,8 @@
    O empilhamento na tela e o mesmo do PSB.
    olhos (grupo opcional, solto ou dentro do cenario): sprites de olho FECHADO, que piscam sozinhos (Piscar, no core.js).
    Som do botao: audioFX/pecaToque.wav
+   btnHub (opcional, camada ou grupo, solto ou dentro do cenario): so aparece no APP. Fica colado na borda da tela (ancorado)
+   e volta para o hub de jogos. Na web (GitHub Pages) ele nao e desenhado nem responde.
 
    MENU PARA OS PAIS (pasta menuParaOsPais/, saida do psb_para_json, mesmo tamanho de canvas da home)
    PSB: area (camada)
@@ -16,7 +18,7 @@
    Com o menu aberto, um veu preto de 50% cobre a home (inclusive o btnStart) e so os botoes do menu respondem.
    Os menus entram com zoom e o veu aparece/some gradualmente. */
 (() => {   // escopo proprio: o index.html carrega todas as cenas juntas
-VERSOES.home = '1.6';
+VERSOES.home = '1.7';
 
 const CENA_PRINCIPAL = 'menuPrincipal.html';   // para onde o btnPlay vai
 const BTN_PAD = 30;            // area de toque do btnPlay maior que o desenho (px)
@@ -67,6 +69,14 @@ class Home {
     // olhos (opcional): sprites de olho fechado que so aparecem durante a piscada
     this.noOlhos = this.achar(core.data.layers, 'olhos');
     this.olhos = this.noOlhos ? new Piscar(core, this.noOlhos) : null;
+    // btnHub: so no app (o jogo.html do app marca window.FIOTS_APP). Sem o app, o no existe no PSB mas nao e desenhado.
+    this.noHub = acharNo(core.data.layers, 'btnhub');   // acharNo: ignora espacos no fim do nome, como o menu
+    this.hub = null;
+    if (this.noHub && window.FIOTS_APP) {
+      const sprites = this.noHub.children ? core.folhas(this.noHub) : [this.noHub];
+      this.hub = { no: this.noHub, sprites, ...limites(sprites), k: 1, press: false, dentro: false, pad: BTN_PAD, ancora: true,
+                   acao: () => this.voltarHub() };
+    }
     addEventListener('pageshow', () => { this.travado = false; });   // voltou pelo botao "voltar" do navegador
 
     // menu para os pais (carrega sozinho; ate la a home funciona normal)
@@ -186,6 +196,10 @@ class Home {
     window.open(url, '_blank', 'noopener');
   }
 
+  voltarHub() {   // o app (hub) escuta esta mensagem e fecha o jogo
+    setTimeout(() => parent.postMessage({ fiots: 'voltar-hub' }, '*'), BTN_ESPERA);
+  }
+
   atualizar(dt) { this.olhos?.atualizar(dt); }
 
   // ------------------------------------------------------------------ toque
@@ -197,6 +211,8 @@ class Home {
     }
     const b = this.btn;
     if (b) out.push({ x: b.x0 - BTN_PAD, y: b.y0 - BTN_PAD, w: b.x1 - b.x0 + 2 * BTN_PAD, h: b.y1 - b.y0 + 2 * BTN_PAD });
+    const h = this.hub;
+    if (h) out.push({ x: h.x0 - h.pad, y: h.y0 - h.pad, w: h.x1 - h.x0 + 2 * h.pad, h: h.y1 - h.y0 + 2 * h.pad });
     const s = this.start;
     if (s) out.push({ x: s.x0 - s.pad, y: s.y0 - s.pad, w: s.x1 - s.x0 + 2 * s.pad, h: s.y1 - s.y0 + 2 * s.pad });
     return out;
@@ -216,6 +232,7 @@ class Home {
       if (b) this.apertar(b);
       return;
     }
+    if (this.hub && this.dentro(this.hub, x, y)) { this.apertar(this.hub); return; }
     if (this.start && this.dentro(this.start, x, y)) { this.apertar(this.start); return; }
     if (this.dentroBtn(x, y)) {
       this.btn.press = this.btn.dentro = true; this.core.tween(this.btn, { k: BTN_PRESS }, 0.08);
@@ -256,13 +273,19 @@ class Home {
 
   // ------------------------------------------------------------------ desenho
   desenhar() {
+    if (this.hub) this.core.ancorar(this.hub);   // colado na borda da tela, igual ao btnHome/btnVolta do menu (antes de desenhar)
     for (const no of this.nos) this.desenharNo(no);
+    if (this.hub) this.core.desenharBotao(this.hub, this.hub.k);   // btnHub (so no app): por cima da home, sob o veu dos menus
     this.desenharPais();
   }
 
   desenharNo(no) {
     const b = this.btn, c = this.core;
-    if (this.olhos && no === this.noOlhos) {
+    if (this.noHub && no === this.noHub) {
+      return;   // o btnHub e desenhado por cima, em desenhar() (e nem isso fora do app)
+    } else if (this.noHub && no.children && acharNo(no.children, 'btnhub') === this.noHub) {
+      for (const f of no.children) this.desenharNo(f);   // grupo que contem o btnHub
+    } else if (this.olhos && no === this.noOlhos) {
       this.olhos.desenhar();   // so os olhos fechados da piscada atual, no mesmo z do PSB
     } else if (this.olhos && no.children && this.achar(no.children, 'olhos') === this.noOlhos) {
       for (const f of no.children) this.desenharNo(f);   // grupo que contem os olhos (ex.: cenario)

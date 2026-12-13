@@ -85,6 +85,23 @@
       "center_x": 2081.5,
       "center_y": 1228.0,
       "file": "sprites/btnPlay.png"
+    },
+    {
+      "id": 6,
+      "name": "btnHub",
+      "path": "btnHub",
+      "visible": true,
+      "opacity": 1.0,
+      "blend_mode": "normal",
+      "type": "sprite",
+      "kind": "pixel",
+      "x": 437,
+      "y": 430,
+      "width": 100,
+      "height": 100,
+      "center_x": 487.0,
+      "center_y": 480.0,
+      "file": "sprites/btnHub.png"
     }
   ],
   "sprites": [
@@ -138,6 +155,23 @@
       "center_x": 2081.5,
       "center_y": 1228.0,
       "file": "sprites/btnPlay.png"
+    },
+    {
+      "id": 6,
+      "name": "btnHub",
+      "path": "btnHub",
+      "visible": true,
+      "opacity": 1.0,
+      "blend_mode": "normal",
+      "type": "sprite",
+      "kind": "pixel",
+      "x": 437,
+      "y": 430,
+      "width": 100,
+      "height": 100,
+      "center_x": 487.0,
+      "center_y": 480.0,
+      "file": "sprites/btnHub.png"
     }
   ],
   "safe_area": {
