@@ -20,7 +20,7 @@
 (() => {   // escopo proprio: o index.html carrega todas as cenas juntas
 VERSOES.home = '1.7';
 
-const EM_APP = !!window.FIOTS_APP;   // true dentro do app (o jogo.html do app marca a janela)
+const EM_APP = !!window.FIOTS_APP || location.pathname.startsWith('/_capacitor_file_/');   // dentro do app (jogo.html marca a janela; o endereco do jogo no app e /_capacitor_file_/...)
 const URL_HUB_WEB = '../';           // btnHub no site (fora do app): para onde volta (a raiz onde ficam os jogos e o hub)
 
 const CENA_PRINCIPAL = 'menuPrincipal.html';   // para onde o btnPlay vai
@@ -212,7 +212,7 @@ class Home {
   voltarHub() {
     setTimeout(() => {
       if (EM_APP) parent.postMessage({ fiots: 'voltar-hub' }, '*');   // o app (hub) escuta esta mensagem e fecha o jogo
-      else this.core.navegar(URL_HUB_WEB);                              // no site: volta para o hub
+      else location.href = URL_HUB_WEB;                                 // no site: sai do jogo (nao e uma cena, entao nao usa core.navegar)
     }, BTN_ESPERA);
   }
 
