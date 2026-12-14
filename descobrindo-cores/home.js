@@ -18,7 +18,7 @@
    Com o menu aberto, um veu preto de 50% cobre a home (inclusive o btnStart) e so os botoes do menu respondem.
    Os menus entram com zoom e o veu aparece/some gradualmente. */
 (() => {   // escopo proprio: o index.html carrega todas as cenas juntas
-VERSOES.home = '1.7';
+VERSOES.home = '1.9';
 
 const EM_APP = !!window.FIOTS_APP || location.pathname.startsWith('/_capacitor_file_/');   // dentro do app (jogo.html marca a janela; o endereco do jogo no app e /_capacitor_file_/...)
 const URL_HUB_WEB = '../';           // btnHub no site (fora do app): para onde volta (a raiz onde ficam os jogos e o hub)
@@ -211,7 +211,12 @@ class Home {
 
   voltarHub() {
     setTimeout(() => {
-      if (EM_APP) parent.postMessage({ fiots: 'voltar-hub' }, '*');   // o app (hub) escuta esta mensagem e fecha o jogo
+      if (EM_APP) {
+        parent.postMessage({ fiots: 'voltar-hub' }, '*');   // o app (hub) escuta esta mensagem e fecha o jogo
+        // APK antigo (sem o listener): o jogo esta no iframe do hub, mesma origem, entao remove o quadro direto.
+        // Com o APK novo o hub ja removeu o iframe e este timer nem chega a rodar.
+        setTimeout(() => { try { parent.document.getElementById('jogo')?.remove(); } catch (e) {} }, 300);
+      }
       else location.href = URL_HUB_WEB;                                 // no site: sai do jogo (nao e uma cena, entao nao usa core.navegar)
     }, BTN_ESPERA);
   }
