@@ -36,6 +36,8 @@ a { color: var(--secundaria, #2f7fc1); }
 main { max-width: 1120px; margin: 0 auto; padding: 14px 16px 40px; display: grid; gap: 26px; }
 .secao { background: rgba(255, 255, 255, .94); border: 3px solid rgba(0, 0, 0, .06); border-radius: 28px; padding: clamp(16px, 3vw, 30px); }
 .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px; }
+/* joguinhos: cartao com no minimo 300px (na horizontal do celular sao 2 colunas grandes, e nao 3-4 pequenas) */
+.grade-jogos { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
 .chamada, .ver-todos { text-align: center; }
 
 /* botoes */

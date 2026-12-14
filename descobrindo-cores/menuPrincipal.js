@@ -1,6 +1,7 @@
 /* menuPrincipal.js - menu principal.
    PSB: area (camada)
         aprendaBtn (camada ou grupo): pulsa como o btnPlay da home; vai para o menuAprenda
+                                      (sem a cena menuAprenda no projeto, vai direto para a aprendaHistoria)
         aprendaTexto_anim_seqLoop (grupo): troca de quadros em loop, mais devagar (TEXTO_LENTO)
         aprendaPersonas (grupo): a cada entrada no menu aparece UM dos filhos (camada ou subgrupo)
         ui (grupo): btnHome volta para a home
@@ -10,10 +11,11 @@
    Sem historia (layout.json com semHistoria, escolha "(nenhuma)" no criador): aprendaBtn, aprendaTexto* e aprendaPersonas nao aparecem.
    Precisa de progresso.js. Sons: audioFX/pecaToque.wav e pecaMatch.wav */
 (() => {   // escopo proprio: o index.html carrega todas as cenas juntas
-VERSOES.menuPrincipal = '1.8';
+VERSOES.menuPrincipal = '1.9';
 
 const CENA_HOME = 'home.html';
 const CENA_APRENDA = 'menuAprenda.html';
+const CENA_HISTORIA = 'aprendaHistoria.html';   // usada quando o projeto nao tem menuAprenda
 // endereco que abre uma fase: jogo.html le a PASTA em ?fase= e o destino do btnVolta em ?voltar=
 const URL_FASE = (fase, voltar) => `jogo.html?fase=fases/${encodeURIComponent(fase)}&voltar=${voltar}`;
 
@@ -71,7 +73,10 @@ class MenuPrincipal {
     lentos(core.data.layers);
 
     const aprenda = achar(core.data.layers, 'aprendabtn');
-    if (aprenda && !this.semHistoria) botao(aprenda, { pulsa: true, acao: ir(CENA_APRENDA) });
+    if (aprenda && !this.semHistoria) {
+      const destino = core.existeCena('menuAprenda').then(tem => tem ? CENA_APRENDA : CENA_HISTORIA);
+      botao(aprenda, { pulsa: true, acao: async () => { this.travado = true; this.irPara(await destino); } });
+    }
     const ui = achar(core.data.layers, 'ui'), home = ui && achar(ui.children, 'btnhome');
     if (home) botao(home, { ancora: true, acao: ir(CENA_HOME) });
 

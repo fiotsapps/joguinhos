@@ -8,18 +8,22 @@
                        com a cor atual. O toque so conta onde o PNG tem pixel visivel (nao pela caixa).
         cenario / pivotAnim_grpN / _anim_seqLoop...: normais. Os _anim_seqLoop daqui sao lentos e com ritmo sorteado.
    Leve para Android: so cria uma imagem pintada (do tamanho do PNG) para as partes que foram tocadas; o resto usa o PNG original.
+   Ao pintar tudo: zoom de destaque, voz, parabens (pasta congratulations) e btnVolta em destaque, como no jogoEncaixe.
    Para a UI de cores: chame  jogo.definirCor('#rrggbb')  (a cor vale para os proximos toques). */
 (() => {
-VERSOES.jogoColorir = '1.4';
+VERSOES.jogoColorir = '1.5';
 
 const COR_INICIAL = '#ff8a1f';        // laranja
 const TINTA = 'cheia';                // 'cheia' = cor lisa no formato da parte | 'multiplicar' = cor x desenho (mantem sombras do PNG)
 const ARRASTAR = true;                // true: passar o dedo por cima tambem pinta
 const ALPHA_MIN = 16;                 // pixel com alpha acima disso conta como "dentro" da parte (0 a 255)
 const LENTO_MIN = 4, LENTO_MAX = 8;   // _anim_seqLoop: cada um sorteia ser de 4 a 8 vezes mais lento (igual ao aprendaHistoria)
-const FESTA_N = [3, 5];               // quantas explosoes de particulas saltam quando a voz comeca (sorteia entre os dois)
-const FESTA_INTERVALO = 220;          // ms entre uma explosao e a proxima
-const VOZ_ESPERA = 400;               // ms depois da ultima pintura ate a voz comecar
+const FIM_ESPERA = 400;               // ms depois da ultima pintura ate o destaque do desenho
+const ZOOM_GRUPO = 1.1, ZOOM_PAUSA = 0.1, ZOOM_VOLTA = 0.3;   // destaque do desenho pronto (iguais ao jogoEncaixe)
+const DESTAQUE_PARTICULAS = { n: 40, tam: [14, 30] };
+const VOLTA_ATRASO = 0.8;             // segundos entre os parabens comecarem a sair e o destaque do btnVolta
+const PULSO_ZOOM = 0.12, PULSO_SEG = 1.1, PARTICULAS_SEG = 0.9;
+const PARTICULAS = { n: 14, vel: [150, 450], vida: [0.5, 0.9] };
 const BTN_PAD = 30, BTN_PRESS = 0.9, VOLTA_ESPERA = 250;
 
 const achar = (lista, k) => { for (const n of lista) {
@@ -33,7 +37,7 @@ function caixa(sprites) {
 }
 
 class Colorir {
-  static audios = ['pecaToque'];   // o index.html carrega estes sons de audioFX/
+  static audios = ['pecaToque', 'pecaMatch', 'destaqueDesenho'];   // o index.html carrega estes sons de audioFX/
   static async preparar(core) {    // o index.html chama antes de criar a cena: carrega a paleta (pasta colorirMenu/)
     core.menuCores = typeof ColorirMenu !== 'undefined' ? await ColorirMenu.carregar(core, 'colorirMenu') : null;
   }
@@ -81,7 +85,10 @@ class Colorir {
     // volta com as cores que a crianca ja pintou (uma por parte, na ordem do PSB)
     const salvas = typeof Progresso !== 'undefined' ? Progresso.cores(fase) : null;
     if (salvas) this.partes.forEach((p, i) => { if (typeof salvas[i] === 'string') this.pintar(p, salvas[i]); });
-    this.fim = this.partes.length > 0 && this.partes.every(p => p.cor);   // ja estava completo: nao repete a voz
+    this.fim = this.partes.length > 0 && this.partes.every(p => p.cor);   // ja estava completo: nao repete a festa
+    this.noTraco = achar(L, 'traco');
+    this.zoom = null; this.festejando = false;
+    this.voltaDestaque = false; this.tempoDestaque = 0; this.proximaParticula = 0;
 
     // paleta de cores (colorirMenu/): so existe se a pasta foi carregada
     this.menu = core.menuCores ? new ColorirMenu(core, core.menuCores, cor => this.definirCor(cor), this.cor, () => this.apagarTudo()) : null;
@@ -97,8 +104,9 @@ class Colorir {
   apagarTudo() {   // borracha da paleta: volta todas as partes ao PNG original
     for (const p of this.partes) { p.cor = null; p.tintas.clear(); }
     if (typeof Progresso !== 'undefined') Progresso.salvarCores(this.fase, this.partes.map(() => null));
-    this.fim = false;   // pode concluir de novo (e a voz toca de novo)
-    this.core.pararVoz();
+    this.fim = false;   // pode concluir de novo (e a festa toca de novo)
+    this.voltaDestaque = false; if (this.volta) this.volta.k = 1;
+    this.core.pararVoz(); this.core.congrats.pararMusica();
   }
 
   pintar(parte, cor) {
@@ -155,19 +163,36 @@ class Colorir {
     return true;
   }
 
-  verificarFim() {   // todas as partes com alguma cor: conclui a fase e solta a voz (uma vez)
+  verificarFim() {   // todas as partes com alguma cor: conclui a fase e faz a festa (uma vez)
     if (this.fim || !this.partes.every(p => p.cor)) return;
-    this.fim = true;
+    this.fim = true; this.festejando = true; this.pintando = false;
     if (typeof Progresso !== 'undefined') Progresso.concluir(this.fase);
-    setTimeout(() => { if (!this.travado) { this.core.tocarVoz(); this.festa(); } }, VOZ_ESPERA);
+    setTimeout(() => { if (!this.travado) this.destacar(); }, FIM_ESPERA);
   }
 
-  festa() {   // 3 a 5 explosoes de particulas em pontos sorteados da area da cena, uma depois da outra
-    const a = this.core.area, n = FESTA_N[0] + Math.floor(Math.random() * (FESTA_N[1] - FESTA_N[0] + 1));
-    for (let i = 0; i < n; i++) setTimeout(() => {
-      if (this.travado) return;
-      this.core.burst((a.x ?? 0) + a.width * (0.12 + Math.random() * 0.76), (a.y ?? 0) + a.height * (0.15 + Math.random() * 0.5));
-    }, i * FESTA_INTERVALO);
+  // zoom leve no desenho inteiro, volta ao normal e comeca os parabens
+  destacar() {
+    const c = this.core, x0 = Math.min(...this.partes.map(p => p.x0)), x1 = Math.max(...this.partes.map(p => p.x1));
+    const y0 = Math.min(...this.partes.map(p => p.y0)), y1 = Math.max(...this.partes.map(p => p.y1));
+    const z = this.zoom = { gx: (x0 + x1) / 2, gy: (y0 + y1) / 2, k: ZOOM_GRUPO };
+    setTimeout(() =>
+      c.tween(z, { k: 1 }, ZOOM_VOLTA, 'outQuad', () => {
+        this.zoom = null; if (this.travado) return;
+        c.som('destaqueDesenho');
+        c.burst(z.gx, z.gy, DESTAQUE_PARTICULAS);
+        c.tocarVoz();                                   // a musica dos parabens abaixa enquanto a voz fala
+        c.congrats.tocar(() => { this.festejando = false; },
+          () => setTimeout(() => this.destacarVolta(), VOLTA_ATRASO * 1000));
+      }),
+      ZOOM_PAUSA * 1000);
+  }
+
+  // parabens comecaram a sair da tela: o btnVolta aparece com zoom, pulsa e solta particulas
+  destacarVolta() {
+    const b = this.volta; if (!b || this.voltaDestaque || this.travado || !this.fim) return;
+    this.voltaDestaque = true; this.tempoDestaque = 0; this.proximaParticula = 0;
+    b.k = 0.2; this.core.tween(b, { k: 1 }, 0.4, 'outBack');
+    if (this.core.ac?.state === 'running') this.core.som('pecaMatch');
   }
 
   // ------------------------------------------------------------------ toque
@@ -184,6 +209,7 @@ class Colorir {
     if (b && this.dentro(b, x, y)) {
       this.ativo = b; b.dentro = true; this.core.tween(b, { k: BTN_PRESS }, 0.08); this.core.som('pecaToque'); return;
     }
+    if (this.festejando) { this.core.tocarCena(x, y); return; }   // durante a festa: nao pinta nem apaga
     if (this.menu?.aoPressionar(x, y)) return;   // toque na paleta: rola ou escolhe a cor, nao pinta
     this.pintando = true;
     if (!this.pintarEm(x, y)) this.core.tocarCena(x, y);   // fora das partes: animacoes interativas do cenario
@@ -194,7 +220,7 @@ class Colorir {
     if (b) {
       const d = this.dentro(b, x, y);
       if (d !== b.dentro) { b.dentro = d; this.core.tween(b, { k: d ? BTN_PRESS : 1 }, 0.08); }
-    } else if (ARRASTAR && this.pintando && !this.travado) this.pintarEm(x, y);
+    } else if (ARRASTAR && this.pintando && !this.travado && !this.festejando) this.pintarEm(x, y);
   }
   aoSoltar(x, y) {
     this.pintando = false;
@@ -203,9 +229,18 @@ class Colorir {
     this.ativo = null; this.core.tween(b, { k: 1 }, 0.15, 'outBack');
     if (this.dentro(b, x, y)) this.sair();
   }
-  sair() { this.travado = true; this.core.pararVoz(); setTimeout(() => this.aoVoltar?.(), VOLTA_ESPERA); }
+  sair() { this.travado = true; this.core.sairDaTela(); setTimeout(() => this.aoVoltar?.(), VOLTA_ESPERA); }
 
-  atualizar(dt) { this.piscar.atualizar(dt); this.menu?.atualizar(dt); }
+  atualizar(dt) {
+    this.piscar.atualizar(dt); this.menu?.atualizar(dt);
+    if (this.voltaDestaque && this.volta) {
+      this.tempoDestaque += dt;
+      if (this.tempoDestaque >= this.proximaParticula) {
+        this.core.burst(this.volta.cx, this.volta.cy, PARTICULAS);
+        this.proximaParticula = this.tempoDestaque + PARTICULAS_SEG;
+      }
+    }
+  }
 
   // ------------------------------------------------------------------ desenho
   desenharParte(p) {
@@ -225,14 +260,22 @@ class Colorir {
     for (const o of this.piscar.olhos) for (const s of (o.fechado ? o.sprites : o.abertos)) this.core.desenhar(s);
   }
 
-  especial(no) { return no === this.noUi || no === this.noOlhos || no === this.noColorir; }
+  especial(no) { return no === this.noUi || no === this.noOlhos || no === this.noColorir || no === this.noTraco; }
   temEspecial(no) { return no.children.some(f => this.especial(f) || (f.children && this.temEspecial(f))); }
+
+  comZoom(fn) {   // no destaque do fim, o desenho (colorir, traco e olhos) cresce junto
+    const z = this.zoom, x = this.core.ctx;
+    if (!z) { fn(); return; }
+    x.save(); x.translate(z.gx, z.gy); x.scale(z.k, z.k); x.translate(-z.gx, -z.gy);
+    fn(); x.restore();
+  }
 
   desenharNo(no) {
     const c = this.core, nome = chave(no.name).trim();
     if (nome === 'area' || no === this.volta?.no) return;   // btnVolta e desenhado por ultimo
-    if (no === this.noOlhos) { this.desenharOlhos(); return; }
-    if (no === this.noColorir) { for (const p of this.partes) this.desenharParte(p); return; }
+    if (no === this.noOlhos) { this.comZoom(() => this.desenharOlhos()); return; }
+    if (no === this.noColorir) { this.comZoom(() => { for (const p of this.partes) this.desenharParte(p); }); return; }
+    if (no === this.noTraco) { this.comZoom(() => c.desenharCenario([no])); return; }
     if (no === this.noUi) { for (const f of no.children || []) if (f !== this.volta?.no) c.desenharCenario([f]); return; }   // btnVolta vai por cima de tudo
     if (no.children && this.temEspecial(no)) { for (const f of no.children) this.desenharNo(f); return; }
     c.desenharCenario([no]);   // traco, cenario, etc.: ordem do PSB e coringas de nome
@@ -241,9 +284,11 @@ class Colorir {
   desenhar() {
     if (this.volta) this.core.ancorar(this.volta);   // colado na borda da tela
     for (const no of this.core.data.layers) this.desenharNo(no);
-    this.core.desenharParticulas();
+    if (!this.voltaDestaque) this.core.desenharParticulas();
     this.menu?.desenhar();   // paleta por cima do desenho, abaixo do btnVolta
-    if (this.volta) this.core.desenharBotao(this.volta, this.volta.k);
+    if (this.voltaDestaque) this.core.desenharParticulas();   // no destaque: particulas por baixo do btnVolta
+    const pulso = this.voltaDestaque ? 1 + PULSO_ZOOM * (1 - Math.cos(this.tempoDestaque / PULSO_SEG * Math.PI * 2)) / 2 : 1;
+    if (this.volta) this.core.desenharBotao(this.volta, this.volta.k * pulso);
   }
 }
 

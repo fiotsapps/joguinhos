@@ -68,7 +68,7 @@ const numeroDe = nome => { const m = String(nome).match(/(\d+)\s*$/); return m ?
 
 // Versoes dos arquivos (cada arquivo registra a sua; aparecem no canto do jogo, ver Core.mostrarVersao).
 // Ao mexer num arquivo, mude o numero dele: assim voce ve na tela se o navegador pegou a versao nova.
-const VERSOES = { core: '4.7' };
+const VERSOES = { core: '4.8' };
 
 // pivotAnim_grp0 (camada do PSB) = ponto onde entra uma animacao sorteada da pasta animacoes/grupo0 (ver animacoes.js).
 // A animacao e sempre desenhada POR CIMA de tudo (no fim do render), qualquer que seja a posicao do pivot no PSB; so o congratulations fica acima dela.
@@ -328,6 +328,11 @@ class Core {
     }));
   }
 
+  // true se a cena existe no projeto (pasta com o layout.json gerado a partir do PSB)
+  async existeCena(pasta) {
+    try { return (await fetch(`${pasta}/layout.json?v=${Date.now()}`, { cache: 'no-store' })).ok; } catch (e) { return false; }
+  }
+
   // ---------------------------------------------------------------- camera
   redimensionar() {
     if (!this.area) return;
@@ -348,6 +353,7 @@ class Core {
 
   // Ancora um botao na borda da TELA, mantendo a distancia que ele tem da borda da area segura no PSB.
   // b precisa ter x0,x1,y0,y1,cx,cy (como os botoes das cenas). Chame todo quadro (acompanha o resize).
+  // b.soX = true: ancora so na horizontal (a altura fica a do PSB).
   // Botao no meio da area (centro) nao anda. Nunca passa do canvas do PSB (a sangria desenhada).
   // Tamanho: com btnTamanhoFixo o botao (e a distancia da borda) nao muda quando a janela e redimensionada:
   // fica com o tamanho que tinha ao abrir a pagina (escRef). Com false, acompanha a camera como o resto da cena.
@@ -356,18 +362,18 @@ class Core {
     const o = b.orig ??= { x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, cx: b.cx, cy: b.cy };
     const hw = this.w / 2 / this.esc, hh = this.h / 2 / this.esc;   // meia tela em unidades do PSB
     const f = b.f = this.btnTamanhoFixo && this.escRef ? this.escRef / this.esc : 1;
-    const eixo = (o0, o1, oc, ca, la, meia, max) => {
+    const eixo = (o0, o1, oc, ca, la, meia, max, solto) => {
       const ini = ca - la / 2, fim = ca + la / 2;
       let m, anc = true;
-      if (oc < ca - la * 0.25) { const e = ca - meia; m = x => e + (x - ini) * f; }
-      else if (oc > ca + la * 0.25) { const e = ca + meia; m = x => e - (fim - x) * f; }
+      if (!solto && oc < ca - la * 0.25) { const e = ca - meia; m = x => e + (x - ini) * f; }
+      else if (!solto && oc > ca + la * 0.25) { const e = ca + meia; m = x => e - (fim - x) * f; }
       else { m = x => oc + (x - oc) * f; anc = false; }
       let n0 = m(o0), n1 = m(o1), nc = m(oc);
       if (anc) { const s = n0 < 0 ? -n0 : n1 > max ? max - n1 : 0; n0 += s; n1 += s; nc += s; }   // nao sai do canvas
       return [n0, n1, nc];
     };
     [b.x0, b.x1, b.cx] = eixo(o.x0, o.x1, o.cx, a.center_x, a.width, hw, W.width);
-    [b.y0, b.y1, b.cy] = eixo(o.y0, o.y1, o.cy, a.center_y, a.height, hh, W.height);
+    [b.y0, b.y1, b.cy] = eixo(o.y0, o.y1, o.cy, a.center_y, a.height, hh, W.height, b.soX);
     b.dx = b.cx - o.cx; b.dy = b.cy - o.cy;
   }
 

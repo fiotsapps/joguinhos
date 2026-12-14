@@ -72,19 +72,20 @@ async function desenhar() {
     } else if (!v) {
       acoes.append(el('button', { className: 'botao', textContent: `⬇ Baixar (${mb(j)})`, onclick: () => iniciar(j) }));
     } else {
-      acoes.append(el('button', { className: 'botao', textContent: '▶ Jogar', onclick: () => jogar(j) }));
-      if (v !== j.versao) acoes.append(el('button', { className: 'botao claro', textContent: '⟳', title: 'Atualizar', onclick: () => iniciar(j) }));
+      // versao instalada diferente da do catalogo: o botao principal vira "Atualizar" (e depois do download volta a ser "Jogar")
+      if (v !== j.versao) acoes.append(el('button', { className: 'botao', textContent: `⟳ Atualizar (${mb(j)})`, onclick: () => iniciar(j) }));
+      else acoes.append(el('button', { className: 'botao', textContent: '▶ Jogar', onclick: () => jogar(j) }));
       acoes.append(el('button', { className: 'botao claro', textContent: '🗑', title: 'Remover', onclick: async () => {
         if (confirm(`Remover "${j.titulo}" deste aparelho?`)) { await remover(j); desenhar(); }
       } }));
     }
-    cards.push(el('article', { className: 'cartao-jogo' }, el('div', { className: 'capa-jogo' }, img), el('h3', { textContent: j.titulo }), ...(j.descricao ? [el('p', { textContent: j.descricao })] : []), acoes));
+    cards.push(el('article', { className: 'cartao-jogo' }, el('div', { className: 'capa-jogo' }, img), el('h3', { textContent: j.titulo }), acoes));
   }
   $('#lista').replaceChildren(...cards);
 }
 
 (async () => {
-  try { catalogo = await (await fetch(U('catalogo.json'))).json(); }
+  try { catalogo = await (await fetch(U('catalogo.json'), { cache: 'no-cache' })).json(); }
   catch (e) { $('#msg').textContent = 'Conecte à internet uma vez para carregar os jogos.'; }
   desenhar();
 })();

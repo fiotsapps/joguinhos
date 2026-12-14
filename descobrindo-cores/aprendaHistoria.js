@@ -9,12 +9,15 @@
    Vozes: aprendaHistoria/aprenda_0.wav, aprenda_1.wav...  (numero = nome do subgrupo).
    Os _anim_seqLoop desta cena sao mais lentos, cada um com seu ritmo sorteado (LENTO_MIN a LENTO_MAX).
    btnFrente aparece quando a voz termina; no ultimo grupo ele volta ao menuAprenda.
+   Sem a cena menuAprenda no projeto, btnFrente (no fim) e btnVolta voltam ao menuPrincipal.
+   btnFrente e ancorado so na horizontal (direita).
    btnVolta fica travado ate a historia ser ouvida inteira uma vez (depois disso entra liberado).
    Precisa de progresso.js. Sons: audioFX/pecaToque.wav e pecaMatch.wav */
 (() => {
-VERSOES.aprendaHistoria = '1.2';
+VERSOES.aprendaHistoria = '1.3';
 
 const CENA_MENU = 'menuAprenda.html';
+const CENA_SEM_MENU = 'menuPrincipal.html';   // usada quando o projeto nao tem menuAprenda
 const HISTORIA = 'aprendaHistoria';   // nome gravado no progresso (o mesmo que o menuAprenda confere)
 const INICIO_SEG = 0.6;               // espera a transicao antes de comecar
 const SALTO_SEG = 0.45;               // duracao do zoom de cada item
@@ -68,7 +71,9 @@ class AprendaHistoria {
     };
     this.volta = botao('btnvolta', { ancora: true, acao: () => this.sair() });
     this.cinza = botao('btnvoltacinza', { ancora: true });
-    this.frente = botao('btnfrente', { ancora: true, acao: () => this.avancar() });
+    this.frente = botao('btnfrente', { ancora: true, soX: true, acao: () => this.avancar() });
+
+    this.destino = core.existeCena('menuAprenda').then(tem => tem ? CENA_MENU : CENA_SEM_MENU);
 
     this.noOlhos = achar(core.data.layers, 'olhos');
     this.olhos = new Piscar(core, this.noOlhos);
@@ -119,7 +124,10 @@ class AprendaHistoria {
     this.indice++; this.comecarCena();
   }
 
-  sair() { this.core.pararVoz(); this.travado = true; setTimeout(() => this.core.navegar(CENA_MENU), 250); }
+  sair() {
+    this.core.pararVoz(); this.travado = true;
+    setTimeout(async () => this.core.navegar(await this.destino), 250);
+  }
 
   atualizar(dt) {
     this.tempo += dt;

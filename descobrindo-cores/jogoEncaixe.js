@@ -17,17 +17,22 @@
    ui (opcional): botoes. btnVolta = voltar ao menu de onde o jogo foi chamado (jogo.html decide o destino via aoVoltar).
    olhos: sprites de olho FECHADO; piscam so quando o jogo termina. Cada filho direto do grupo e uma
           "cabeca": sprite solto = um olho; subgrupo = olhos que piscam juntos (ex.: os dois olhos de um personagem).
+   Pecas paradas balancam de leve e tem sombra clara; a sombra escurece enquanto a peca esta na mao.
+   Encaixe: vale a distancia entre o centro da peca e o centro do target (TOL_ENCAIXE, igual para qualquer tamanho).
    Sons (pasta audioFX): pecaToque, pecaMatch, pecaVolta, destaqueDesenho (ao fim do zoom de destaque).
    Voz: core.tocarVoz() junto com o destaque (arquivo definido em audioVoz/vozes.txt, por nome da fase).
    Parabens: core.congrats (pasta congratulations). */
 
 (() => {   // escopo proprio: o index.html carrega todas as cenas juntas
-VERSOES.jogoEncaixe = '2.12';
+VERSOES.jogoEncaixe = '2.13';
 
-const TOL_MIN = 100, TOL_ESC = 0.7;        // tolerancia do encaixe (generosa, para criancas)
+const TOL_ENCAIXE = 100;                   // distancia maxima (px do PSB) entre o centro da peca e o centro do target; maior = mais facil
 const SOMBRA_DESLOC = { x: 8, y: 12 };     // usado se a sombra estiver alinhada com a peca (ou for compartilhada)
-const ROT_ORIGEM = 5;                      // as pecas ficam na origem giradas ao acaso entre -N e +N graus; ao pegar endireitam, ao voltar para a origem giram de novo (a mesma inclinacao)
-const SOMBRA_ALPHA = 0.3;                  // opacidade da sombra
+const BALANCO_GRAUS = 5;                   // peca parada balanca entre -N e +N graus (0 = parada)
+const BALANCO_SEG = 2.6;                   // segundos de um vai e vem
+const BALANCO_VARIA = 0.2;                 // cada peca sorteia ate 20% mais lenta ou mais rapida
+const SOMBRA_PARADA = 0.2;                 // opacidade da sombra com a peca parada
+const SOMBRA_PEGA = 0.4;                   // opacidade da sombra com a peca na mao
 const ZOOM_GRUPO = 1.1;                    // destaque ao completar TODAS as pecas
 const ZOOM_PAUSA = 0.1;                    // segundos que o zoom fica no maximo antes de reduzir (0 = reduz na hora)
 const DESTAQUE_PARTICULAS = { n: 40, tam: [14, 30] };   // explosao no centro do grupo quando o zoom volta ao normal
@@ -77,10 +82,11 @@ class Encaixe {
       return { n, s, sombra: sb, sd, alvo: alvo.get(n), desenho: desenho.get(n),
                etapa: Math.floor(i / k), rx: o.center_x, ry: o.center_y, rs,
                cx: o.center_x, cy: o.center_y, escala: rs, alpha: 0, pop: 1,
-               rot0: 0, rot: 0,
-               estado: 'espera', sombraOn: false };
+               rot: 0, sombraA: SOMBRA_PARADA,
+               seg: BALANCO_SEG * (1 + (Math.random() * 2 - 1) * BALANCO_VARIA), tBal: 0,
+               estado: 'espera' };
     });
-    for (const p of this.pecas) p.rot = p.rot0 = (Math.random() * 2 - 1) * ROT_ORIGEM * Math.PI / 180;   // inclinacao propria de cada peca na origem
+    for (const p of this.pecas) { p.tBal = Math.random() * p.seg; this.balancar(p, 0); }   // cada peca comeca num ponto do balanco
     this.mapa = new Map(this.pecas.map(p => [p.n, p]));
 
     // olhos fechados (opcional): piscam quando o jogo termina (Piscar, no core.js)
@@ -132,6 +138,11 @@ class Encaixe {
     this.travado = this.saiu = true; this.core.sairDaTela(); this.aoVoltar();
   }
 
+  balancar(p, dt) {
+    p.tBal += dt;
+    p.rot = Math.sin(p.tBal / p.seg * Math.PI * 2) * BALANCO_GRAUS * Math.PI / 180;
+  }
+
   proximaEtapa() {
     this.etapa++;
     if (this.etapa >= this.etapas) { this.aoConcluir?.(); return; }   // a festa ja foi feita pelos parabens
@@ -166,9 +177,10 @@ class Encaixe {
       const w = p.s.width * p.escala, h = p.s.height * p.escala;
       const u = (x - (p.cx - w / 2)) / w, v = (y - (p.cy - h / 2)) / h;
       if (u < 0 || u > 1 || v < 0 || v > 1) continue;
-      this.seg = { p, u, v }; p.estado = 'arrastando'; p.sombraOn = true;
+      this.seg = { p, u, v }; p.estado = 'arrastando';
       this.pecas.splice(this.pecas.indexOf(p), 1); this.pecas.push(p);   // fica por cima
       this.core.tween(p, { escala: 1, rot: 0 }, 0.12);                  // tamanho real e reta ao tocar
+      this.core.tween(p, { sombraA: SOMBRA_PEGA }, 0.12);              // sombra escurece
       this.core.som('pecaToque');
       this.aoMover(x, y); return;
     }
@@ -194,17 +206,17 @@ class Encaixe {
       return;
     }
     if (!this.seg) return;
-    const { p } = this.seg; this.seg = null; p.sombraOn = false;     // sombra some ao soltar
+    const { p } = this.seg; this.seg = null;
     const t = p.alvo, c = this.core;
-    const tol = t ? Math.max(TOL_MIN, TOL_ESC * Math.max(t.width, t.height)) : 0;
-    if (t && Math.hypot(p.cx - t.center_x, p.cy - t.center_y) <= tol) {
+    if (t && Math.hypot(p.cx - t.center_x, p.cy - t.center_y) <= TOL_ENCAIXE) {
       p.estado = 'encaixando';
       c.som('pecaMatch');                                         // toca na hora de soltar, sem esperar o deslize
       c.tween(p, { cx: t.center_x, cy: t.center_y, escala: 1, rot: 0 }, 0.14, 'outQuad', () => this.encaixou(p));
     } else {
       p.estado = 'voltando';
       if (Math.hypot(p.cx - p.rx, p.cy - p.ry) > VOLTA_PERTO) c.som('pecaVolta');   // perto da origem: silencio
-      c.tween(p, { cx: p.rx, cy: p.ry, escala: p.rs, rot: p.rot0 }, 0.25, 'outQuad', () => { p.estado = 'ativa'; });
+      c.tween(p, { sombraA: SOMBRA_PARADA }, 0.25);
+      c.tween(p, { cx: p.rx, cy: p.ry, escala: p.rs, rot: 0 }, 0.25, 'outQuad', () => { p.tBal = 0; p.estado = 'ativa'; });   // o balanco recomeca do zero, sem pulo
     }
   }
 
@@ -260,6 +272,7 @@ class Encaixe {
 
   atualizar(dt) {
     if (this.olhosOn) this.olhos.atualizar(dt);
+    for (const p of this.pecas) if (p.estado === 'ativa') this.balancar(p, dt);
     if (this.voltaDestaque && this.btn) {
       this.tempoDestaque += dt;
       if (this.tempoDestaque >= this.proximaParticula) {
@@ -310,13 +323,16 @@ class Encaixe {
       }
     }
     if (this.olhosOn) this.olhos.desenhar();
+    const sombra = p => {
+      if (!p.sombra) return;
+      const k = p.escala;
+      c.desenhar(p.sombra, { cx: p.cx + p.sd.x * k, cy: p.cy + p.sd.y * k, escala: k, rot: p.rot, alpha: p.alpha * p.sombraA });
+    };
+    for (const p of this.pecas) if (p.estado === 'ativa' || p.estado === 'voltando') sombra(p);   // sombras paradas: por baixo de todas as pecas
     for (const p of this.pecas) {                     // pecas sempre por cima
       if (p.estado === 'encaixada' && this.modoFinal && !this.dragFinal && !this.numsAlvoZ.has(p.n)) this.desenharFixa(p);   // sem z proprio: fica por cima
       if (p.estado === 'espera' || p.estado === 'encaixada') continue;
-      if (p.sombraOn && p.sombra) {
-        const k = p.escala;
-        c.desenhar(p.sombra, { cx: p.cx + p.sd.x * k, cy: p.cy + p.sd.y * k, escala: k, rot: p.rot, alpha: p.alpha * SOMBRA_ALPHA });
-      }
+      if (p.estado === 'arrastando') sombra(p);
       c.desenhar(p.s, { cx: p.cx, cy: p.cy, escala: p.escala, rot: p.rot, alpha: p.alpha });
     }
     if (this.voltaDestaque) c.desenharParticulas();     // particulas por baixo do btnVolta

@@ -577,8 +577,8 @@
       "opacity": 1.0,
       "blend_mode": "pass_through",
       "type": "group",
-      "x": 437,
-      "y": 430,
+      "x": 478,
+      "y": 463,
       "width": 100,
       "height": 100,
       "children": [
@@ -591,12 +591,12 @@
           "blend_mode": "normal",
           "type": "sprite",
           "kind": "pixel",
-          "x": 437,
-          "y": 430,
+          "x": 478,
+          "y": 463,
           "width": 100,
           "height": 100,
-          "center_x": 487.0,
-          "center_y": 480.0,
+          "center_x": 528.0,
+          "center_y": 513.0,
           "file": "sprites/btnVolta.png"
         }
       ]
@@ -1071,12 +1071,12 @@
       "blend_mode": "normal",
       "type": "sprite",
       "kind": "pixel",
-      "x": 437,
-      "y": 430,
+      "x": 478,
+      "y": 463,
       "width": 100,
       "height": 100,
-      "center_x": 487.0,
-      "center_y": 480.0,
+      "center_x": 528.0,
+      "center_y": 513.0,
       "file": "sprites/btnVolta.png"
     }
   ],
