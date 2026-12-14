@@ -1,4 +1,4 @@
-// build 1797128991  (muda a cada montagem, para o navegador atualizar o hub)
+// build 1797278229  (muda a cada montagem, para o navegador atualizar o hub)
 const SHELL = 'hub-shell';
 const R = p => new URL(p, self.registration.scope).href;
 const FIXOS = ["./", "index.html", "hub.js", "catalogo.json", "manifest.webmanifest", "icone-192.png", "icone-512.png", "estilo.css", "midia/logo.png", "midia/fundo.png"].map(R);
