@@ -1,6 +1,10 @@
 /* jogoEncaixe.js - jogo "encaixe" (fases encaixe01, encaixe02...)
    Grupos no PSB: area (camada), drag, dragSombra, target, origem, desenhoMostrar, desenhoPreview (opcional), cenario, olhos (opcional).
    Pecas numeradas (layer0, layer1...): so encaixa layerN no targetN e revela desenhoMostrar layerN.
+   Grupos de pecas: no grupo drag (ou drag_final) o nome pode terminar em _LETRA (layer1_A, layer3_A, layer2_B, layer5_B...). Pecas com a MESMA
+          letra encaixam em qualquer target dos numeros do seu grupo (A = target1 e target3). Os targets continuam so com o numero (sem letra).
+          Cada target aceita uma peca (ocupado, nao aceita outra). Peca sem letra continua so no target de mesmo numero.
+          desenhoMostrar / desenhoPreview / desenhoPreview_alvo seguem o numero do TARGET ocupado, nao o da peca.
    drag_final (no lugar do grupo drag): muda o comportamento. O desenhoMostrar NAO e usado: no match a propria peca vai para o target e
           fica la (nao esconde), desenhada na ordem de empilhamento do grupo drag_final no PSB. O resto (origem, etapas, sombra, preview) igual.
    desenhoPreview_alvo (no lugar do desenhoPreview): igual ao desenhoPreview (sprites visiveis desde o inicio; o sprite N some no match da peca N),
@@ -24,14 +28,14 @@
    Parabens: core.congrats (pasta congratulations). */
 
 (() => {   // escopo proprio: o index.html carrega todas as cenas juntas
-VERSOES.jogoEncaixe = '2.13';
+VERSOES.jogoEncaixe = '2.16';
 
 const TOL_ENCAIXE = 100;                   // distancia maxima (px do PSB) entre o centro da peca e o centro do target; maior = mais facil
 const SOMBRA_DESLOC = { x: 8, y: 12 };     // usado se a sombra estiver alinhada com a peca (ou for compartilhada)
 const BALANCO_GRAUS = 5;                   // peca parada balanca entre -N e +N graus (0 = parada)
 const BALANCO_SEG = 2.6;                   // segundos de um vai e vem
 const BALANCO_VARIA = 0.2;                 // cada peca sorteia ate 20% mais lenta ou mais rapida
-const SOMBRA_PARADA = 0.2;                 // opacidade da sombra com a peca parada
+const SOMBRA_PARADA = 0.16;                // opacidade da sombra com a peca parada (20% mais transparente que os 0.2 anteriores)
 const SOMBRA_PEGA = 0.4;                   // opacidade da sombra com a peca na mao
 const ZOOM_GRUPO = 1.1;                    // destaque ao completar TODAS as pecas
 const ZOOM_PAUSA = 0.1;                    // segundos que o zoom fica no maximo antes de reduzir (0 = reduz na hora)
@@ -53,6 +57,15 @@ const achaNoPorNome = (lista, k) => { for (const n of lista) {
   if (chave(n.name).trim() === k) return n;
   if (n.children) { const r = achaNoPorNome(n.children, k); if (r) return r; } } return null; };
 
+// nome da peca drag: numero no fim, com _LETRA opcional (layer3, layer3_A). Devolve { n, letra } ou null
+const nomeDrag = nome => { const m = String(nome).match(/(\d+)(?:_([A-Za-z]+))?\s*$/); return m ? { n: +m[1], letra: m[2] ? m[2].toUpperCase() : null } : null; };
+// Map numero -> sprite, aceitando o sufixo _LETRA; letras recebe numero -> letra
+const porNumeroLetra = (core, g, letras) => {
+  const m = new Map();
+  for (const s of core.folhas(g)) { const d = nomeDrag(s.name); if (!d) continue; m.set(d.n, s); if (letras && d.letra) letras.set(d.n, d.letra); }
+  return m;
+};
+
 class Encaixe {
   // opcoes: fase = nome da fase (grava o progresso), aoVoltar = o que fazer ao tocar no btnVolta
   constructor(core, aoConcluir, { fase = null, aoVoltar = null } = {}) {
@@ -62,24 +75,29 @@ class Encaixe {
     this.dragFinal = !!g('drag_final');
     this.numsAlvoZ = new Set(gAlvo ? [...core.porNumero(gAlvo).keys()] : []);   // numeros que tem sprite em desenhoPreview_alvo (z da peca encaixada)
     this.modoFinal = this.dragFinal || !!gAlvo;        // a peca fica no target (sem desenhoMostrar)
-    const drag = core.porNumero(g(this.dragFinal ? 'drag_final' : 'drag')), sombra = core.porNumero(g('dragSombra')),
+    const letraDe = new Map();   // numero da peca -> letra do grupo (so as que tem _LETRA)
+    const drag = porNumeroLetra(core, g(this.dragFinal ? 'drag_final' : 'drag'), letraDe), sombra = porNumeroLetra(core, g('dragSombra')),
           alvo = core.porNumero(g('target')), desenho = this.modoFinal ? new Map() : core.porNumero(g('desenhoMostrar'));
     const sombrasLista = core.folhas(g('dragSombra'));
     // 1 sombra para varias pecas = a mesma sombra serve para todas
     const sombraUnica = sombrasLista.length === 1 && drag.size > 1 ? sombrasLista[0] : null;
     const origem = [...core.porNumero(g('origem'))].sort((a, b) => a[0] - b[0]).map(x => x[1]);
+    const grupos = new Map();   // letra -> numeros das pecas do grupo
+    for (const [n, l] of letraDe) { if (!grupos.has(l)) grupos.set(l, []); grupos.get(l).push(n); }
+    // targets onde a peca pode encaixar: o proprio numero ou, se tem letra, o de todas as pecas da mesma letra
+    const alvosDe = n => (letraDe.has(n) ? grupos.get(letraDe.get(n)) : [n]).filter(x => alvo.has(x)).map(x => ({ n: x, s: alvo.get(x) }));
     const nums = embaralhar([...drag.keys()]);        // mistura quais pecas caem em cada etapa e slot
     const k = origem.length || nums.length;           // pecas por etapa
     this.etapas = Math.ceil(nums.length / k);
     this.pecas = nums.map((n, i) => {
       const s = drag.get(n), o = origem[i % k] || s, sb = sombraUnica || sombra.get(n);
-      const rs = Math.min(o.width / s.width, o.height / s.height);   // repouso: tamanho da origem
+      const rs = Math.min(1, o.width / s.width, o.height / s.height);   // repouso: tamanho da origem; so diminui (peca menor que a origem fica no tamanho real)
       let sd = null;
       if (sb) {
         const dx = sb.center_x - s.center_x, dy = sb.center_y - s.center_y;
         sd = sombraUnica || (Math.abs(dx) < 4 && Math.abs(dy) < 4) ? SOMBRA_DESLOC : { x: dx, y: dy };
       }
-      return { n, s, sombra: sb, sd, alvo: alvo.get(n), desenho: desenho.get(n),
+      return { n, s, sombra: sb, sd, alvos: alvosDe(n), alvo: null, alvoN: null,
                etapa: Math.floor(i / k), rx: o.center_x, ry: o.center_y, rs,
                cx: o.center_x, cy: o.center_y, escala: rs, alpha: 0, pop: 1,
                rot: 0, sombraA: SOMBRA_PARADA,
@@ -88,6 +106,7 @@ class Encaixe {
     });
     for (const p of this.pecas) { p.tBal = Math.random() * p.seg; this.balancar(p, 0); }   // cada peca comeca num ponto do balanco
     this.mapa = new Map(this.pecas.map(p => [p.n, p]));
+    this.ocupados = new Map();   // numero do target -> peca que encaixou (ou esta encaixando) nele
 
     // olhos fechados (opcional): piscam quando o jogo termina (Piscar, no core.js)
     this.olhosOn = false;
@@ -126,6 +145,8 @@ class Encaixe {
 
     this.etapa = -1; this.proximaEtapa();
   }
+
+  ocup(n) { const p = this.ocupados.get(n); return p?.estado === 'encaixada' ? p : null; }   // peca ja encaixada no target numero n
 
   ativarAnimacoes() { this.core.animacoes?.ativar(); this.core.ativarCenario(); }   // pivotAnim (animacoes/) + coringas sem Loop do cenario
 
@@ -207,8 +228,15 @@ class Encaixe {
     }
     if (!this.seg) return;
     const { p } = this.seg; this.seg = null;
-    const t = p.alvo, c = this.core;
-    if (t && Math.hypot(p.cx - t.center_x, p.cy - t.center_y) <= TOL_ENCAIXE) {
+    const c = this.core;
+    let t = null, dmin = Infinity;   // target livre mais perto entre os que a peca aceita
+    for (const a of p.alvos) {
+      if (this.ocupados.has(a.n)) continue;
+      const d = Math.hypot(p.cx - a.s.center_x, p.cy - a.s.center_y);
+      if (d <= TOL_ENCAIXE && d < dmin) { dmin = d; t = a.s; p.alvoN = a.n; }
+    }
+    if (t) {
+      p.alvo = t; this.ocupados.set(p.alvoN, p);   // reserva ja ao soltar
       p.estado = 'encaixando';
       c.som('pecaMatch');                                         // toca na hora de soltar, sem esperar o deslize
       c.tween(p, { cx: t.center_x, cy: t.center_y, escala: 1, rot: 0 }, 0.14, 'outQuad', () => this.encaixou(p));
@@ -294,27 +322,27 @@ class Encaixe {
     for (const cam of this.camadas) {
       if (cam.tipo === 'cenario') { c.desenharCenario(cam.no); continue; }
       if (cam.tipo === 'desenhopreview') {   // visivel desde o inicio; some quando a peca de mesmo numero encaixa
-        for (const s of cam.sprites) if (this.mapa.get(numeroDe(s.name))?.estado !== 'encaixada') c.desenhar(s);
+        for (const s of cam.sprites) if (!this.ocup(numeroDe(s.name))) c.desenhar(s);
         continue;
       }
       if (cam.tipo === 'dragfinal') {   // peca encaixada fica no target, no z do grupo drag_final
         for (const s of cam.sprites) {
-          const p = this.mapa.get(numeroDe(s.name));
-          if (p?.estado === 'encaixada' && !this.numsAlvoZ.has(p.n)) this.desenharFixa(p);
+          const d = nomeDrag(s.name), p = d && this.mapa.get(d.n);
+          if (p?.estado === 'encaixada' && !this.numsAlvoZ.has(p.alvoN)) this.desenharFixa(p);
         }
         continue;
       }
       if (cam.tipo === 'previewalvo') {     // sprite visivel ate o match; depois a peca ocupa o z dele
         for (const s of cam.sprites) {
-          const p = this.mapa.get(numeroDe(s.name));
-          if (p?.estado === 'encaixada') this.desenharFixa(p); else c.desenhar(s);
+          const p = this.ocup(numeroDe(s.name));   // peca que ocupa o target de mesmo numero do sprite
+          if (p) this.desenharFixa(p); else c.desenhar(s);
         }
         continue;
       }
       for (const s of cam.sprites) {
-        const p = this.mapa.get(numeroDe(s.name));
-        if (!p) continue;
-        if (cam.tipo === 'desenhomostrar' && p.estado === 'encaixada') {
+        if (cam.tipo !== 'desenhomostrar') continue;
+        const p = this.ocup(numeroDe(s.name));   // revela quando o target desse numero foi ocupado (por qualquer peca do grupo)
+        if (p) {
           const gz = z;                                       // zoom em grupo ao redor do centro de todas as pecas
           c.desenhar(s, gz
             ? { cx: gz.gx + (s.center_x - gz.gx) * gz.k, cy: gz.gy + (s.center_y - gz.gy) * gz.k, escala: p.pop * gz.k }
@@ -326,11 +354,11 @@ class Encaixe {
     const sombra = p => {
       if (!p.sombra) return;
       const k = p.escala;
-      c.desenhar(p.sombra, { cx: p.cx + p.sd.x * k, cy: p.cy + p.sd.y * k, escala: k, rot: p.rot, alpha: p.alpha * p.sombraA });
+      c.desenhar(p.sombra, { cx: p.cx + p.sd.x, cy: p.cy + p.sd.y, escala: k, rot: p.rot, alpha: p.alpha * p.sombraA });
     };
     for (const p of this.pecas) if (p.estado === 'ativa' || p.estado === 'voltando') sombra(p);   // sombras paradas: por baixo de todas as pecas
     for (const p of this.pecas) {                     // pecas sempre por cima
-      if (p.estado === 'encaixada' && this.modoFinal && !this.dragFinal && !this.numsAlvoZ.has(p.n)) this.desenharFixa(p);   // sem z proprio: fica por cima
+      if (p.estado === 'encaixada' && this.modoFinal && !this.dragFinal && !this.numsAlvoZ.has(p.alvoN)) this.desenharFixa(p);   // sem z proprio: fica por cima
       if (p.estado === 'espera' || p.estado === 'encaixada') continue;
       if (p.estado === 'arrastando') sombra(p);
       c.desenhar(p.s, { cx: p.cx, cy: p.cy, escala: p.escala, rot: p.rot, alpha: p.alpha });

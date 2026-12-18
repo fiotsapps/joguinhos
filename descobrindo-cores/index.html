@@ -119,6 +119,7 @@ async function trocar() {
   if (destinoAtual() !== atual.destino) trocar();
 }
 addEventListener('hashchange', trocar);
+MusicaFundo.iniciar();   // musica de fundo (audio/musica.json): uma so para o jogo todo, nao para na troca de cena
 trocar();
 </script>
 </body>

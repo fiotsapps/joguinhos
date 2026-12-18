@@ -6,7 +6,7 @@
    olhos (grupo opcional, solto ou dentro do cenario): sprites de olho FECHADO, que piscam sozinhos (Piscar, no core.js).
    Som do botao: audioFX/pecaToque.wav
    btnHub (opcional, camada ou grupo, solto ou dentro do cenario; ou no PSB do menuParaOsPais): colado na borda da tela
-   (ancorado, como o btnStart) e volta para o hub de jogos. No app fecha o jogo (postMessage); no site vai para URL_HUB_WEB.
+   (ancorado, como o btnStart) e volta para o hub de jogos. Embutido (app, hub web, pagina do jogo no site) avisa quem embute (postMessage); sozinho vai para URL_HUB_WEB.
 
    MENU PARA OS PAIS (pasta menuParaOsPais/, saida do psb_para_json, mesmo tamanho de canvas da home)
    PSB: area (camada)
@@ -18,7 +18,7 @@
    Com o menu aberto, um veu preto de 50% cobre a home (inclusive o btnStart) e so os botoes do menu respondem.
    Os menus entram com zoom e o veu aparece/some gradualmente. */
 (() => {   // escopo proprio: o index.html carrega todas as cenas juntas
-VERSOES.home = '1.9';
+VERSOES.home = '2.0';
 
 const EM_APP = !!window.FIOTS_APP || location.pathname.startsWith('/_capacitor_file_/');   // dentro do app (jogo.html marca a janela; o endereco do jogo no app e /_capacitor_file_/...)
 const URL_HUB_WEB = '../';           // btnHub no site (fora do app): para onde volta (a raiz onde ficam os jogos e o hub)
@@ -211,13 +211,12 @@ class Home {
 
   voltarHub() {
     setTimeout(() => {
-      if (EM_APP) {
-        parent.postMessage({ fiots: 'voltar-hub' }, '*');   // o app (hub) escuta esta mensagem e fecha o jogo
-        // APK antigo (sem o listener): o jogo esta no iframe do hub, mesma origem, entao remove o quadro direto.
-        // Com o APK novo o hub ja removeu o iframe e este timer nem chega a rodar.
-        setTimeout(() => { try { parent.document.getElementById('jogo')?.remove(); } catch (e) {} }, 300);
-      }
-      else location.href = URL_HUB_WEB;                                 // no site: sai do jogo (nao e uma cena, entao nao usa core.navegar)
+      if (parent === window) { location.href = URL_HUB_WEB; return; }   // jogo aberto sozinho: vai para o hub
+      // jogo dentro de outra pagina (iframe do app, do hub web ou da pagina do jogo no site): quem embute fecha/volta
+      parent.postMessage({ fiots: 'voltar-hub' }, '*');
+      setTimeout(() => {   // ninguem respondeu (hub/pagina/APK antigos): faz por conta propria
+        try { if (EM_APP) parent.document.getElementById('jogo')?.remove(); else parent.location.href = URL_HUB_WEB; } catch (e) {}
+      }, 400);
     }, BTN_ESPERA);
   }
 

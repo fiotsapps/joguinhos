@@ -25,9 +25,12 @@ const EASE = {
      nome_anim_mov          anda para a direita, sai da tela, volta pela esquerda e para na posicao inicial
      nome_anim_movLoop      o mesmo, sem parar
      nome_anim_movMar       vai e vem para os dois lados (mar), sem parar
+     nome_anim_raio         imita um raio: pisca e some, em intervalos irregulares, sem parar (use em camada ou grupo)
    Em GRUPOS:
      nome_anim_seq          os itens do grupo viram quadros: toca uma vez
      nome_anim_seqLoop      o mesmo, em loop
+   Velocidade no nome: numero logo depois do coringa = quantas vezes mais LENTO (5 = 5x mais lento; aceita 2.5). Vale para todos:
+     agua_anim_seqLoop_5   rot360Loop_5   rot45_2   movMar_3   mov_4   raio_2   ...   Sem numero = velocidade normal.
    Quadros: ordem pelo numero no fim do nome (se todos tiverem); senao de baixo para cima.
    Cada filho direto do grupo e um quadro (um subgrupo = um quadro com varias camadas).
    Para usar num jogo novo:  core.desenharCenario(grupo)  no desenhar  e  core.tocarCena(x, y)  no aoPressionar. */
@@ -56,19 +59,43 @@ const ROT45_VEZES = 2;        // rot45 sem Loop: quantos vai e vem antes de para
 const MOV_VEL = 300;          // mov / movLoop: px da cena por segundo
 const MAR_PX = 40;            // movMar: quanto anda para cada lado
 const MAR_SEG = 4;            // movMar: duracao de um vai e vem
+const RAIO_PERIODO = 3;       // raio: a cada quantos segundos ha um relampago (o instante dentro do ciclo e sorteado)
+const RAIO_BRILHO = 1;        // raio: opacidade maxima do clarao (0 a 1; ainda multiplica a opacidade da camada no PSB)
 const SEQ_FPS = 10;           // seq / seqLoop: quadros por segundo
 const VEL_VARIA = 0.3;        // rot*, mov* : cada camada sorteia sua velocidade, ate 30% mais lenta ou mais rapida (0 = todas iguais)
 
-const coringaDe = nome => (chave(nome).match(/_anim_(rot360loop|rot360|rot45loop|rot45|movloop|movmar|mov|seqloop|seq)(?![a-z0-9])/) || [])[1];
-const EM_LOOP = new Set(['rot360loop', 'rot45loop', 'movloop', 'movmar', 'seqloop']);
+const coringaDe = nome => (chave(nome).match(/_anim_(rot360loop|rot360|rot45loop|rot45|movloop|movmar|mov|raio|seqloop|seq)(?![a-z0-9])/) || [])[1];
+// numero logo depois do coringa (agua_anim_seqLoop_5, onda_anim_movMar_3) = quantas vezes mais lento; sem numero = 1
+const lentoAnim = nome => { const m = chave(nome).match(/_anim_(?:rot360loop|rot360|rot45loop|rot45|movloop|movmar|mov|raio|seqloop|seq)_(\d+(?:\.\d+)?)(?![a-z0-9])/); return m && +m[1] > 0 ? +m[1] : 1; };
+const fpsSeq = no => (no.fps ?? SEQ_FPS) / lentoAnim(no.name);   // no.fps: ritmo definido pela cena; o numero do nome divide por cima
+const EM_LOOP = new Set(['rot360loop', 'rot45loop', 'movloop', 'movmar', 'raio', 'seqloop']);
 const escondida = n => n.visible === false || n.hidden === true;
 
 const chave = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/* Cor de fundo pelo PSB: dentro do grupo "cenario" (ou cenario_N), uma camada chamada so com a cor, ex.: "#acf5ef" (ou #fff, #acf5efcc),
+   nao e sprite: a camada e removida da arvore (nao e desenhada nem tem PNG carregado) e a cor vira o fundo da tela.
+   Devolve a cor (string) ou null. Os ids removidos vao em ids (para nao baixar o PNG). */
+const COR_FUNDO = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+function extrairCorFundo(layers, ids) {
+  let cor = null;
+  const varrer = (lista, dentro) => {
+    for (let i = lista.length - 1; i >= 0; i--) {
+      const n = lista[i], nome = String(n.name ?? '').trim();
+      if (dentro && COR_FUNDO.test(nome)) {
+        cor = nome; if (ids && n.id != null) ids.add(n.id); lista.splice(i, 1); continue;
+      }
+      if (n.type === 'group' && n.children) varrer(n.children, dentro || /^cenario(_\d+)?$/.test(chave(nome).trim()));
+    }
+  };
+  varrer(layers, false);
+  return cor;
+}
 const numeroDe = nome => { const m = String(nome).match(/(\d+)\s*$/); return m ? +m[1] : null; };
 
 // Versoes dos arquivos (cada arquivo registra a sua; aparecem no canto do jogo, ver Core.mostrarVersao).
 // Ao mexer num arquivo, mude o numero dele: assim voce ve na tela se o navegador pegou a versao nova.
-const VERSOES = { core: '4.8' };
+const VERSOES = { core: '4.10' };
 
 // pivotAnim_grp0 (camada do PSB) = ponto onde entra uma animacao sorteada da pasta animacoes/grupo0 (ver animacoes.js).
 // A animacao e sempre desenhada POR CIMA de tudo (no fim do render), qualquer que seja a posicao do pivot no PSB; so o congratulations fica acima dela.
@@ -255,6 +282,60 @@ class Piscar {
   }
 }
 
+/* MusicaFundo - musica de fundo do jogo todo: uma so, em loop, em volume baixo, que NAO para na troca de cena.
+   Vive fora do Core (cada cena cria um Core novo). Quem diz qual e a musica e o audio/musica.json ({"arquivo": "musica0.mp3"}),
+   gravado pelo montador conforme a escolha feita na hora de criar o jogo. Sem esse arquivo, nao toca nada.
+   Fica muda enquanto a musica do congratulations toca (e volta devagar depois) e abaixa um pouco quando a voz fala.
+   Usa um GainNode proprio: no iPhone o audio.volume e ignorado, o ganho do WebAudio funciona. */
+const MUSICA_FUNDO_VOL = 0.05;        // volume normal (0 a 1)
+const MUSICA_FUNDO_COM_VOZ = 0.5;     // fator aplicado enquanto a voz fala (0.5 = metade)
+const MUSICA_FUNDO_DESCE = 0.4;       // segundos para ficar muda quando o congratulations comeca
+const MUSICA_FUNDO_SOBE = 2.5;        // segundos para voltar ao volume normal
+const MusicaFundo = {
+  fonte: null,                        // o Core da cena na tela (o core.iniciar/parar atualizam)
+  audio: null, ac: null, ganho: null, vol: 0, iniciada: false, liberada: false, aviso: '',
+  async iniciar(pasta = 'audio') {    // pode chamar varias vezes: so a 1a vale
+    if (this.iniciada) return; this.iniciada = true;
+    try {
+      const r = await fetch(`${pasta}/musica.json?v=${Date.now()}`, { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      const arq = (await r.json()).arquivo; if (!arq) return;
+      const a = new Audio(`${pasta}/${arq}`); a.loop = true; a.preload = 'auto';
+      a.addEventListener('error', () => { this.aviso = `${arq} nao carregou (formato?)`; });
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        try {
+          this.ac = new AC(); this.ganho = this.ac.createGain(); this.ganho.gain.value = 0;
+          this.ac.createMediaElementSource(a).connect(this.ganho); this.ganho.connect(this.ac.destination);
+        } catch (e) { this.ac = null; this.ganho = null; }
+      }
+      if (!this.ganho) a.volume = 0;
+      this.audio = a;
+    } catch (e) { return; }           // sem musica nesse jogo
+    const liberar = () => {           // celular/navegador so deixam tocar depois do 1o toque
+      this.liberada = true; this.ac?.resume?.(); this.tocar();
+      for (const ev of ['pointerdown', 'touchend', 'keydown']) removeEventListener(ev, liberar, true);
+    };
+    for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, liberar, true);
+    document.addEventListener('visibilitychange', () => {   // app/aba em segundo plano: pausa
+      if (document.hidden) this.audio.pause(); else if (this.liberada) this.tocar();
+    });
+    this.tocar();                     // se o navegador ja deixar, comeca agora
+    let ult = performance.now();
+    const loop = t => { const dt = Math.min(0.1, (t - ult) / 1000); ult = t; this.passo(dt); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  },
+  tocar() { this.audio?.play().catch(() => {}); },
+  passo(dt) {
+    const c = this.fonte, g = c?.congrats, m = g?.musica;
+    const congrats = !!m && !m.paused && !m.ended;                       // musica do congratulations tocando
+    const alvo = congrats ? 0 : MUSICA_FUNDO_VOL * (c?.vozSrc ? MUSICA_FUNDO_COM_VOZ : 1);
+    const passo = MUSICA_FUNDO_VOL * dt;
+    this.vol += Math.max(-passo / MUSICA_FUNDO_DESCE, Math.min(passo / MUSICA_FUNDO_SOBE, alvo - this.vol));
+    if (this.ganho) this.ganho.gain.value = this.vol; else this.audio.volume = Math.max(0, Math.min(1, this.vol));
+  },
+};
+
 class Core {
   constructor(canvas, { fundo = '#000' } = {}) {
     this.congrats = new Congrats(this); this.tipoPtr = 'mouse';
@@ -281,8 +362,10 @@ class Core {
     listar(this.data.layers);   // diagnostico: o que foi realmente lido do disco
     this.cenaInfo = `cena: ${new URL(pasta + '/layout.json', document.baseURI).pathname} (psb: ${this.data.source || '?'}) -> ${nomes.join(', ') || 'sem coringas'}`;
     this.imgs = {};
+    const idsCor = new Set(), corFundo = extrairCorFundo(this.data.layers, idsCor);   // "#rrggbb" no grupo cenario = cor do fundo
+    if (corFundo) this.fundo = corFundo;
     await Promise.all(this.data.sprites.map(s => new Promise(ok => {
-      if (!s.file) return ok();                     // so de posicao (target, origem, cenario_N, pivots): sem PNG
+      if (!s.file || idsCor.has(s.id)) return ok();                     // so de posicao (target, origem, cenario_N, pivots): sem PNG
       const im = new Image();
       im.onload = im.onerror = ok;
       im.src = `${pasta}/${s.file}${bust}`;
@@ -318,8 +401,10 @@ class Core {
           if (n.children) c.children = n.children.map(novo);
           return c;
         };
+        const idsCor = new Set(), corFundo = extrairCorFundo([{ type: 'group', name: 'cenario', children: d.layers }], idsCor);   // cor tambem pode vir do PSB do fundo
+        if (corFundo) this.fundo = corFundo;
         const camadas = d.layers.filter(n => chave(n.name).trim() !== 'area').map(novo);
-        const sprites = d.sprites.filter(s => s.file).map(s => ({ id: `${nome}:${s.id}`, file: s.file }));
+        const sprites = d.sprites.filter(s => s.file && !idsCor.has(s.id)).map(s => ({ id: `${nome}:${s.id}`, file: s.file }));
         await Promise.all(sprites.map(s => new Promise(ok => {
           const im = new Image(); im.onload = im.onerror = ok; im.src = `${dir}/${s.file}${bust}`; this.imgs[s.id] = im;
         })));
@@ -580,7 +665,7 @@ class Core {
     const raiz = Array.isArray(no) ? { children: no } : no;
     this.percorrerAnim(raiz, this.cenarioAnim, (s, pose, interativos) => {
       for (const px of pose.dxs) {
-        this.desenhar(s, { cx: s.center_x + px, cy: s.center_y + pose.dy, rot: pose.rot, sx: pose.sx, sy: pose.sy });
+        this.desenhar(s, { cx: s.center_x + px, cy: s.center_y + pose.dy, rot: pose.rot, sx: pose.sx, sy: pose.sy, alpha: pose.alpha ?? 1 });
         for (const alvo of interativos) this.alvos.push({ no: alvo, x: s.center_x + px, y: s.center_y, w: s.width, h: s.height });
       }
     });
@@ -599,7 +684,7 @@ class Core {
         if (tok === 'seq' || tok === 'seqloop') {
           const q = this.quadro(no, tok, estado, seqVolta);
           const t = estado.cartoon && tok === 'seq' ? this.tempoAnim(tok, estado, no) : null;
-          if (q) visitar(q, false, inter, t === null ? k : amassar(t, ANTES_SEG + no.children.length / (no.fps ?? SEQ_FPS)));
+          if (q) visitar(q, false, inter, t === null ? k : amassar(t, ANTES_SEG + no.children.length / fpsSeq(no)));
         } else for (const f of no.children) visitar(f, ver, inter, k);
       } else {
         const p = this.pose(no, tok, estado, ox);
@@ -627,20 +712,20 @@ class Core {
     const t = this.tempoAnim(tok, estado, grupo);
     if (t === null) return q[0];
     const espera = estado.cartoon && tok === 'seq' ? ANTES_SEG : 0;   // 1o quadro parado enquanto se abaixa
-    const i = Math.floor(Math.max(0, t - espera) * (grupo.fps ?? SEQ_FPS));   // grupo.fps: ritmo proprio, definido pela cena
+    const i = Math.floor(Math.max(0, t - espera) * fpsSeq(grupo));
     if (tok === 'seqloop') return q[i % q.length];
     return i < q.length ? q[i] : q[seqVolta ? 0 : q.length - 1];
   }
 
   ritmo(s) {   // sorteado uma vez por camada: repetidas na mesma cena nao andam juntas
-    if (!this.ritmos.has(s)) this.ritmos.set(s, 1 + (Math.random() * 2 - 1) * VEL_VARIA);
+    if (!this.ritmos.has(s)) this.ritmos.set(s, (1 + (Math.random() * 2 - 1) * VEL_VARIA) / lentoAnim(s.name));
     return this.ritmos.get(s);
   }
 
   duracaoAnim(no, cartoon = true) {   // segundos de um ciclo sem Loop (0 = nao e interativo)
     const tok = coringaDe(no.name);
     const extra = cartoon ? ANTES_SEG + DEPOIS_SEG : 0;
-    if (tok === 'seq') return no.children ? no.children.length / (no.fps ?? SEQ_FPS) + extra : 0;
+    if (tok === 'seq') return no.children ? no.children.length / fpsSeq(no) + extra : 0;
     if (tok === 'rot360') return (ROT360_SEG + extra) / this.ritmo(no);
     if (tok === 'rot45') return (ROT45_SEG * ROT45_VEZES + extra) / this.ritmo(no);
     if (tok === 'mov') return ((this.data.canvas.width + no.width) / MOV_VEL + extra) / this.ritmo(no);
@@ -648,7 +733,7 @@ class Core {
   }
 
   pose(s, tok, estado, ox) {
-    let rot = 0, dx = 0;
+    let rot = 0, dx = 0, alpha = 1;
     let t = tok && tok !== 'seq' && tok !== 'seqloop' ? this.tempoAnim(tok, estado, s) : null;
     if (t !== null && estado.cartoon && !EM_LOOP.has(tok)) return this.poseCartoon(s, tok, t * this.ritmo(s), ox);
     if (t !== null) {
@@ -658,6 +743,7 @@ class Core {
       else if (tok === 'rot360loop') rot = (t / ROT360LOOP_SEG % 1) * volta;
       else if (tok === 'rot45loop' || (tok === 'rot45' && t < ROT45_SEG * ROT45_VEZES))
         rot = Math.sin(t / ROT45_SEG * volta) * ROT45_GRAUS * Math.PI / 180;
+      else if (tok === 'raio') alpha = RAIO_BRILHO * this.clarao(t, s);
       else if (tok === 'movmar') dx = Math.sin(t / MAR_SEG * volta) * MAR_PX;
       else if (tok === 'mov' || tok === 'movloop') {
         const W = this.data.canvas.width, ciclo = W + s.width;   // sai inteiro pela direita antes de entrar pela esquerda
@@ -668,7 +754,23 @@ class Core {
         }
       }
     }
-    return { rot, dxs: [dx], dy: 0, sx: 1, sy: 1 };
+    // raio: sem tempo ainda (t === null) fica apagado
+    if (tok === 'raio' && t === null) alpha = 0;
+    return { rot, dxs: [dx], dy: 0, sx: 1, sy: 1, alpha };
+  }
+
+  // raio: opacidade (0 a 1) no instante t. Um relampago por RAIO_PERIODO, em ponto sorteado do ciclo:
+  // pisca, apaga rapido, pisca de novo mais forte e some aos poucos.
+  clarao(t, s) {
+    const ciclo = Math.floor(t / RAIO_PERIODO), fase = t - ciclo * RAIO_PERIODO;
+    const seed = Math.sin(ciclo * 12.9898 + this.ritmo(s) * 78.233) * 43758.5453;
+    const u = fase - (seed - Math.floor(seed)) * (RAIO_PERIODO - 0.6);   // segundos desde o inicio do relampago
+    if (u < 0) return 0;
+    if (u < 0.07) return 0.8;
+    if (u < 0.13) return 0.05;
+    if (u < 0.22) return 1;
+    if (u < 0.5) return (1 - (u - 0.22) / 0.28) ** 2;
+    return 0;
   }
 
   poseCartoon(s, tok, t, ox) {   // rot360, rot45 e mov ativados por toque
@@ -697,6 +799,7 @@ class Core {
   // -------------------------------------------------------------------- loop
   iniciar(jogo) {
     this.jogo = jogo; let ult = performance.now();
+    MusicaFundo.fonte = this;   // a musica de fundo acompanha a cena que esta na tela
     this.carregarComic();
     const loop = t => {
       const dt = Math.min(0.05, (t - ult) / 1000); ult = t; this.tempo += dt;
@@ -710,6 +813,7 @@ class Core {
 
   parar() {   // encerra a cena: para o loop e os sons
     cancelAnimationFrame(this.quadroId); this.jogo = null;
+    if (MusicaFundo.fonte === this) MusicaFundo.fonte = null;
     this.sairDaTela(); this.congrats.sumindo?.a.pause(); this.congrats.sumindo = null;
     removeEventListener('resize', this.aoRedimensionar);
     document.removeEventListener('visibilitychange', this.congrats.aoOcultar);

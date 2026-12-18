@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Joguinhos</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; overscroll-behavior: none; }
+  canvas { position: fixed; left: 0; top: 0; display: block; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+</style>
+</head>
+<body>
+<script>
+  // ?v=<hora>: o navegador nunca usa copia antiga dos .js (abra com ?cache=1 para permitir cache)
+  const _v = new URLSearchParams(location.search).get('cache') ? '' : '?v=' + Date.now();
+  for (const f of ['core.js', 'progresso.js', 'animacoes.js', 'home.js', 'menuPrincipal.js', 'menuAprenda.js', 'aprendaHistoria.js', 'jogoEncaixe.js', 'jogoAchePar.js', 'jogoLiguePontos.js', 'colorirMenu.js', 'jogoColorir.js', 'faixaTrocaCena.js'])
+    document.write('<script src="' + f + _v + '"><\/script>');
+</script>
+<script>
+// Um unico HTML para todas as cenas. A cena nova carrega com a atual ainda na tela, e so depois aparece.
+// Depuracao: ?debug=1 (texto de versoes)  ?colisores=1 (areas de toque), antes do #
+// Endereco:  index.html  |  index.html#menuPrincipal.html  |  index.html#jogo.html?fase=fases/X&voltar=menuPrincipal.html
+const FADE = 250;                     // ms: so usado se a pasta faixaTrocaCena/ nao carregar
+const CENA_INICIAL = 'home.html';
+let atual = null, carregando = false;
+const faixa = new FaixaTrocaCena();
+const faixaPronta = faixa.carregar('faixaTrocaCena').catch(e => console.warn('sem faixa de transicao:', e.message || e));
+
+// tipo de joguinho pelo prefixo do nome da fase; se o nome nao ajudar, o PSB decide (grupo "ponto" = liguePontos)
+const classeDoJogo = (fase, core) => /^achePar/i.test(fase) ? AchePar : /^colorir/i.test(fase) || core.grupo('colorir') ? Colorir : /^liguePontos/i.test(fase) || (core.grupo('ponto') || core.grupo('pontos')) ? LiguePontos : Encaixe;
+
+const destinoAtual = () => location.hash.slice(1) || CENA_INICIAL;
+const navegar = destino => { if (destino !== destinoAtual()) location.hash = destino; };
+
+// monta a cena pedida num canvas novo (os nomes .html sao so os "enderecos" que as cenas ja usam)
+async function montar(destino, canvas) {
+  const url = new URL(destino, location.href), nome = url.pathname.split('/').pop();
+  const q = url.searchParams;
+  const core = new Core(canvas, { fundo: nome === 'jogo.html' ? '#111' : '#000' });
+  core.navegar = navegar;
+  try {
+    if (nome === 'home.html') {
+      await core.carregar('home');
+      await core.carregarAudios('audioFX', ['pecaToque']);
+      await core.carregarAnimacoes('animacoes');
+      return { core, cena: new Home(core) };
+    }
+    if (nome === 'menuPrincipal.html') {
+      await core.carregar('menuPrincipal');
+      await core.carregarAudios('audioFX', ['pecaToque', 'pecaMatch']);
+      await core.carregarAnimacoes('animacoes');
+      return { core, cena: () => new MenuPrincipal(core) };   // criado so na hora de aparecer (estrelas e personas)
+    }
+    if (nome === 'menuAprenda.html') {
+      await core.carregar('menuAprenda');
+      await core.carregarAudios('audioFX', ['pecaToque', 'pecaMatch']);
+      await core.carregarAnimacoes('animacoes');
+      await MenuAprenda.carregarVoz(core);
+      return { core, cena: () => new MenuAprenda(core) };
+    }
+    if (nome === 'aprendaHistoria.html') {
+      await core.carregar('aprendaHistoria');
+      await core.carregarAudios('audioFX', ['pecaToque', 'pecaMatch']);
+      await core.carregarAnimacoes('animacoes');
+      await AprendaHistoria.carregarVozes(core);
+      return { core, cena: () => new AprendaHistoria(core) };
+    }
+    if (nome === 'jogo.html') {
+      const pasta = q.get('fase') || 'fases/encaixe01';
+      const fase = pasta.split('/').filter(Boolean).pop();
+      await core.carregar(pasta);
+      await core.carregarAnimacoes('animacoes');
+      const Jogo = classeDoJogo(fase, core);
+      await core.carregarAudios('audioFX', Jogo.audios);
+      await Jogo.preparar?.(core);       // opcional do tipo de jogo (ex.: Colorir carrega a paleta)
+      await core.carregarVoz('audioVoz', fase);
+      await core.congrats.carregar('congratulations');
+      const aoVoltar = () => navegar(q.get('voltar') || 'menuPrincipal.html');
+      return { core, cena: () => new Jogo(core, () => console.log('fase concluída'), { fase, aoVoltar }) };
+    }
+    throw new Error('cena desconhecida: ' + destino);
+  } catch (e) { core.parar(); throw e; }
+}
+
+async function trocar() {
+  if (carregando) return;             // ao terminar, confere se o endereco mudou
+  carregando = true;
+  const destino = destinoAtual(), canvas = document.createElement('canvas');
+  const antiga = atual;
+  let fechada = null;
+  try {
+    if (antiga) {
+      await faixaPronta;
+      antiga.jogo.travado = true; antiga.core.sairDaTela();
+      if (faixa.pronta) fechada = faixa.fechar();       // fecha enquanto a proxima cena carrega
+    }
+    const [{ core, cena }] = await Promise.all([montar(destino, canvas), fechada]);
+    const fade = antiga && !faixa.pronta;
+    canvas.style.opacity = fade ? 0 : 1;
+    canvas.style.transition = `opacity ${FADE}ms`;
+    document.body.append(canvas);
+    const jogo = typeof cena === 'function' ? cena() : cena;
+    core.iniciar(jogo);
+    atual = { core, jogo, canvas, destino };
+    if (antiga) {
+      await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));   // 1o quadro desenhado
+      if (fade) { canvas.style.opacity = 1; await new Promise(ok => setTimeout(ok, FADE)); }
+      antiga.core.parar(); antiga.canvas.remove();
+      if (fechada) await faixa.abrir();
+    }
+  } catch (e) {
+    console.error('nao abriu', destino, e);
+    if (fechada) { await fechada; await faixa.abrir(); }
+    alert('Não foi possível abrir: ' + destino + '\n' + (e.message || e));
+    if (atual) { atual.jogo.travado = false; history.replaceState(null, '', '#' + atual.destino); }
+    carregando = false; return;
+  }
+  carregando = false;
+  if (destinoAtual() !== atual.destino) trocar();
+}
+addEventListener('hashchange', trocar);
+MusicaFundo.iniciar();   // musica de fundo (audio/musica.json): uma so para o jogo todo, nao para na troca de cena
+trocar();
+</script>
+</body>
+</html>

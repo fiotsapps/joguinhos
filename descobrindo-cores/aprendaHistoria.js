@@ -1,20 +1,25 @@
 /* aprendaHistoria.js - historia contada em cenas, uma de cada vez.
    PSB: area (camada)
-        ui (grupo): btnVolta (vai para o menuAprenda), btnVoltaCinza (btnVolta travado), btnFrente
+        ui (grupo): btnVolta (vai para o menuAprenda, sempre ativo), btnFrente
         olhos (grupo): sprites de olho FECHADO, piscam o tempo todo (subgrupo = olhos que piscam juntos)
         personas (grupo): estatico
         cenario (grupo): sprites estaticas e com coringas; pivotAnim_grpN opcional
         cenas (grupo): subgrupos 0, 1, 2, 3...  Cada um aparece na sua vez; cada filho direto "salta" com zoom,
                        na ordem das camadas: da de baixo ate a de cima do grupo.
+        textos (grupo): uma camada de texto por cena: com o mesmo nome do subgrupo (0, 1, 2, 3...) ou, se os nomes
+                        forem outros (texto1, texto2...), a 1a camada pelo numero e a da 1a cena, e assim por diante.
+                        So o texto da cena atual aparece, com o mesmo zoom dos itens. A ordem de empilhamento
+                        segue a posicao do grupo "textos" no PSB.
    Vozes: aprendaHistoria/aprenda_0.wav, aprenda_1.wav...  (numero = nome do subgrupo).
-   Os _anim_seqLoop desta cena sao mais lentos, cada um com seu ritmo sorteado (LENTO_MIN a LENTO_MAX).
+   Os _anim_seqLoop desta cena sem numero no nome sao mais lentos, cada um com seu ritmo sorteado (LENTO_MIN a LENTO_MAX).
+   Com numero no nome (_anim_seqLoop_5) nao sorteia: vale exatamente o numero do PSB (_1 = velocidade normal).
    btnFrente aparece quando a voz termina; no ultimo grupo ele volta ao menuAprenda.
    Sem a cena menuAprenda no projeto, btnFrente (no fim) e btnVolta voltam ao menuPrincipal.
    btnFrente e ancorado so na horizontal (direita).
-   btnVolta fica travado ate a historia ser ouvida inteira uma vez (depois disso entra liberado).
+   btnVolta esta sempre ativo; o progresso (historia ouvida inteira) continua sendo gravado e destrava as fases do menuAprenda.
    Precisa de progresso.js. Sons: audioFX/pecaToque.wav e pecaMatch.wav */
 (() => {
-VERSOES.aprendaHistoria = '1.3';
+VERSOES.aprendaHistoria = '1.11';
 
 const CENA_MENU = 'menuAprenda.html';
 const CENA_SEM_MENU = 'menuPrincipal.html';   // usada quando o projeto nao tem menuAprenda
@@ -70,7 +75,6 @@ class AprendaHistoria {
       return { no, sprites, ...caixa(sprites), k: 1, press: false, dentro: false, ...extra };
     };
     this.volta = botao('btnvolta', { ancora: true, acao: () => this.sair() });
-    this.cinza = botao('btnvoltacinza', { ancora: true });
     this.frente = botao('btnfrente', { ancora: true, soX: true, acao: () => this.avancar() });
 
     this.destino = core.existeCena('menuAprenda').then(tem => tem ? CENA_MENU : CENA_SEM_MENU);
@@ -79,15 +83,17 @@ class AprendaHistoria {
     this.olhos = new Piscar(core, this.noOlhos);
     this.noPersonas = achar(core.data.layers, 'personas');
     this.noCenas = achar(core.data.layers, 'cenas');
+    this.noTextos = achar(core.data.layers, 'textos');
+    this.texto = null;   // texto da cena atual
     this.grupos = gruposDe(core);
 
     const sortearRitmo = lista => { for (const n of lista) if (n.children) {
-      if (chave(n.name).includes('_anim_seqloop')) n.fps = SEQ_FPS / (LENTO_MIN + Math.random() * (LENTO_MAX - LENTO_MIN));
+      const k = chave(n.name);   // com numero no nome (_anim_seqLoop_5) vale exatamente o do PSB (o core divide por ele); sem numero, sorteia
+      if (k.includes('_anim_seqloop') && !/_anim_seqloop_\d/.test(k)) n.fps = SEQ_FPS / (LENTO_MIN + Math.random() * (LENTO_MAX - LENTO_MIN));
       sortearRitmo(n.children);
     } };
     sortearRitmo(core.data.layers);
 
-    this.liberado = Progresso.historiaVista(HISTORIA);   // ja ouviu tudo antes: pode voltar quando quiser
     this.indice = 0; this.itens = []; this.estado = 'esperando'; this.fimEm = 0;
     addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
   }
@@ -99,6 +105,22 @@ class AprendaHistoria {
       const sprites = no.children ? c.folhas(no) : [no];
       return { no, sprites, ...(sprites.length ? caixa(sprites) : {}), inicio: this.tempo + i * SALTO_INTERVALO };   // children[0] = camada de baixo
     });
+
+    // texto da cena: camada do grupo "textos" com o mesmo nome do subgrupo
+    this.texto = null;
+    // 1o: camada com o mesmo nome da cena (0, 1, 2...); senao pela ordem do numero no nome (texto1, texto2... = 1a, 2a... cena)
+    const lista = this.noTextos?.children || [], num = n => parseInt((n.name.match(/\d+/) || [])[0]);
+    const tn = lista.find(n => chave(n.name).trim() === chave(g.name).trim()) ||
+      lista.filter(n => !isNaN(num(n))).sort((a, b) => num(a) - num(b))[this.indice];
+    if (tn) {
+      const sprites = tn.children ? c.folhas(tn) : [tn];
+      if (sprites.length) this.texto = { no: tn, sprites, ...caixa(sprites), inicio: this.tempo };
+      if (!sprites.some(s => c.imgs[s.id]?.naturalWidth))   // diagnostico (F12 > Console)
+        console.warn(`aprendaHistoria: o texto "${tn.name}" nao tem imagem (sem "file" no layout.json?)`, sprites.map(s => ({ id: s.id, type: s.type, file: s.file })));
+    } else if (this.noTextos)
+      console.warn(`aprendaHistoria: nao achei o texto da cena "${g.name}" no grupo textos; la tem:`, (this.noTextos.children || []).map(n => n.name));
+    else console.warn('aprendaHistoria: nao achei o grupo "textos" (precisa estar no nivel de cima, ao lado de cenas)');
+
     c.voz = c.vozesHistoria?.[g.name.trim()] || null;
     const saltos = Math.max(0, this.itens.length - 1) * SALTO_INTERVALO + SALTO_SEG;
     this.fimEm = this.tempo + Math.max(c.voz ? c.voz.duration : SEM_VOZ_SEG, saltos);
@@ -110,7 +132,6 @@ class AprendaHistoria {
     this.estado = 'pronta';
     if (this.indice === this.grupos.length - 1) {      // ouviu a historia inteira
       Progresso.verHistoria(HISTORIA);                 // destrava as fases do menuAprenda
-      this.liberado = true;
     }
     const f = this.frente; if (!f) return;
     f.k = 0.2; this.core.tween(f, { k: 1 }, 0.4, 'outBack');
@@ -145,7 +166,7 @@ class AprendaHistoria {
   }
 
   botoesAtivos() {
-    return [this.liberado ? this.volta : null, this.estado === 'pronta' ? this.frente : null].filter(Boolean);
+    return [this.volta, this.estado === 'pronta' ? this.frente : null].filter(Boolean);
   }
   dentro(b, x, y) { return x >= b.x0 - BTN_PAD && x <= b.x1 + BTN_PAD && y >= b.y0 - BTN_PAD && y <= b.y1 + BTN_PAD; }
   colisores() {
@@ -173,35 +194,49 @@ class AprendaHistoria {
   }
 
   // ------------------------------------------------------------------ desenho
-  desenharCena() {
-    for (const it of this.itens) {
-      const t = (this.tempo - it.inicio) / SALTO_SEG;
-      if (t <= 0 || !it.sprites.length) continue;
-      if (t >= 1) this.core.desenharCenario([it.no]);        // ja no lugar: os coringas de nome passam a valer
-      else {                                                 // saltando (de uma sequencia, so o quadro atual)
-        const k = EASE.outBack(t);
-        this.core.percorrerAnim({ children: [it.no] }, this.core.cenarioAnim, s =>
-          this.core.desenhar(s, { cx: it.cx + (s.center_x - it.cx) * k, cy: it.cy + (s.center_y - it.cy) * k, escala: k }));
-      }
+  // um item (da cena ou o texto) saltando com zoom e depois parado no lugar
+  desenharItem(it) {
+    const t = (this.tempo - it.inicio) / SALTO_SEG;
+    if (t <= 0 || !it.sprites.length) return;
+    if (t >= 1) {                                          // ja no lugar: os coringas de nome passam a valer
+      if (!it.animou) { it.animou = true; this.iniciarAnims(it.no); }
+      this.core.desenharCenario([it.no]);
+    } else {                                               // saltando (de uma sequencia, so o quadro atual)
+      const k = EASE.outBack(t);
+      this.core.percorrerAnim({ children: [it.no] }, this.core.cenarioAnim, (s, pose) => {
+        if (this.semLoop(s)) pose = { rot: 0, dxs: [0], dy: 0, sx: 1, sy: 1, alpha: 1 };   // rot360/rot45/mov so comecam quando o zoom termina: no zoom ficam na posicao do PSB
+        for (const px of pose.dxs)   // a pose (rot, mov, amassado) ja vale durante o zoom: sem pulo quando ele termina
+          this.core.desenhar(s, { cx: it.cx + (s.center_x + px - it.cx) * k, cy: it.cy + (s.center_y + pose.dy - it.cy) * k,
+                                  escala: k, rot: pose.rot, sx: pose.sx, sy: pose.sy, alpha: pose.alpha ?? 1 });
+      });
     }
   }
+
+  // rot360 / rot45 / mov (sem Loop) de um item: o relogio comeca quando o zoom termina (e nao na abertura da cena)
+  semLoop(s) { const tok = coringaDe(s.name); return tok === 'rot360' || tok === 'rot45' || tok === 'mov'; }
+  iniciarAnims(no) {
+    if (no.children) for (const f of no.children) this.iniciarAnims(f);
+    else if (this.semLoop(no)) this.core.cenarioAnim.toques.set(no, this.core.tempo);
+  }
+
+  desenharCena() { for (const it of this.itens) this.desenharItem(it); }
 
   desenharNo(no) {
     const c = this.core, nome = chave(no.name).trim();
     if (nome === 'area') return;
     if (no === this.noCenas) { this.desenharCena(); return; }
+    if (no === this.noTextos) { if (this.texto) this.desenharItem(this.texto); return; }   // so o texto da cena atual
     if (no === this.noOlhos) { this.olhos.desenhar(); return; }
     if (no === this.noPersonas) { for (const s of no.children ? c.folhas(no) : [no]) c.desenhar(s); return; }
-    if ([this.volta?.no, this.cinza?.no, this.frente?.no].includes(no)) return;   // botoes por cima de tudo
+    if ([this.volta?.no, this.frente?.no].includes(no)) return;   // botoes por cima de tudo
     if (no.children && nome === 'ui') { for (const f of no.children) this.desenharNo(f); }
     else c.desenharCenario([no]);
   }
 
   desenhar() {
-    for (const b of [this.volta, this.cinza, this.frente]) if (b?.ancora) this.core.ancorar(b);   // colados na borda da tela
+    for (const b of [this.volta, this.frente]) if (b?.ancora) this.core.ancorar(b);   // colados na borda da tela
     for (const no of this.core.data.layers) this.desenharNo(no);
-    const v = this.liberado ? this.volta : this.cinza || this.volta;
-    if (v) this.core.desenharBotao(v, v.k);
+    if (this.volta) this.core.desenharBotao(this.volta, this.volta.k);
     this.core.desenharParticulas();   // particulas por baixo do btnFrente
     const f = this.frente;
     if (f && this.estado === 'pronta') {

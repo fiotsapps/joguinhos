@@ -1,0 +1,9 @@
+# fase = arquivo de voz (gerado pelo criador de jogos)
+encaixe01 = motivacional_parabens.wav
+encaixe02 = jesus_lembre_se_Deus_te_ama_muito.wav
+encaixe03 = motivacional_parabens.wav
+encaixe04 = motivacional_vc_conseguiu.wav
+encaixe05 = motivacional_parabens.wav
+encaixe06 = jesus_com_Jesus_vc_nunca_ficara_perdido.wav
+encaixe07 = jesus_todo_dia_com_Jesus_e_um_dia_feliz.wav
+encaixe08 = motivacional_parabens.wav

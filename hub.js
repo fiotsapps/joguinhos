@@ -51,13 +51,17 @@ async function iniciar(j) {
   delete baixando[j.slug]; desenhar();
 }
 
+let fecharJogo = null;
 function jogar(j) {
   const w = el('div', { id: 'jogo' });
   const f = el('iframe', { src: U(j.slug + '/' + j.entrada), allow: 'autoplay; fullscreen' });
-  const b = el('button', { id: 'voltar', textContent: '⬅', onclick: () => { w.remove(); if (document.fullscreenElement) document.exitFullscreen(); } });
+  const sair = () => { w.remove(); fecharJogo = null; if (document.fullscreenElement) document.exitFullscreen(); };
+  fecharJogo = sair;
+  const b = el('button', { id: 'voltar', textContent: '⬅', onclick: sair });
   w.append(f, b); document.body.append(w);
   w.requestFullscreen?.().catch(() => {});
 }
+addEventListener('message', e => { if (e.origin === location.origin && e.data && e.data.fiots === 'voltar-hub' && fecharJogo) fecharJogo(); });   // btnHub dentro do jogo
 
 const mb = j => Math.max(1, Math.round(j.bytes / 1048576)) + ' MB';
 
@@ -79,7 +83,7 @@ async function desenhar() {
         if (confirm(`Remover "${j.titulo}" deste aparelho?`)) { await remover(j); desenhar(); }
       } }));
     }
-    cards.push(el('article', { className: 'cartao-jogo' }, el('div', { className: 'capa-jogo' }, img), el('h3', { textContent: j.titulo }), acoes));
+    cards.push(el('article', { className: 'cartao-jogo' }, el('div', { className: 'capa-jogo' }, img), el('h3', { textContent: j.titulo }), ...(j.descricao ? [el('p', { textContent: j.descricao })] : []), acoes));
   }
   $('#lista').replaceChildren(...cards);
 }

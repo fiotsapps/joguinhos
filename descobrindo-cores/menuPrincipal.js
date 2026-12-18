@@ -7,11 +7,13 @@
         ui (grupo): btnHome volta para a home
         fases (grupo): uma camada por fase, com o nome do joguinho; tocar abre a fase
         estrela (camada): carimbo das fases concluidas (nao aparece na posicao do PSB)
+        fasesInterrogacao (camada, opcional): "?" carimbado por cima de cada fase ate ela ser concluida;
+                                      quando a estrela aparece, o "?" some (nao aparece na posicao do PSB)
         cenario (grupo): sprites estaticas e com coringas; pivotAnim_grpN opcional
    Sem historia (layout.json com semHistoria, escolha "(nenhuma)" no criador): aprendaBtn, aprendaTexto* e aprendaPersonas nao aparecem.
    Precisa de progresso.js. Sons: audioFX/pecaToque.wav e pecaMatch.wav */
 (() => {   // escopo proprio: o index.html carrega todas as cenas juntas
-VERSOES.menuPrincipal = '1.9';
+VERSOES.menuPrincipal = '1.10';
 
 const CENA_HOME = 'home.html';
 const CENA_APRENDA = 'menuAprenda.html';
@@ -29,6 +31,7 @@ const ESTRELA_ESPERA = 0.6;                        // segundos depois de entrar 
 const ESTRELA_PAUSA = 0.25, ESTRELA_DESCE = 0.35;  // tempo grande / tempo diminuindo
 const ESTRELA_INTERVALO = 0.7;                     // entre uma estrela nova e a proxima
 const CHAVE_PERSONAS = 'joguinhos.menuPrincipal.personas';
+const NOME_INTERROGACAO = 'fasesinterrogacao';     // camada do PSB carimbada em cada fase ainda nao concluida
 // partes do menu Aprenda que somem quando o projeto esta sem historia
 const nomeAprenda = no => { const k = chave(no.name).trim(); return k === 'aprendabtn' || k === 'aprendapersonas' || k.startsWith('aprendatexto'); };
 
@@ -93,6 +96,9 @@ class MenuPrincipal {
 
     this.estrela = achar(core.data.layers, 'estrela');
     if (this.estrela?.children) this.estrela = core.folhas(this.estrela)[0];
+    // fasesInterrogacao: um "?" carimbado em cima de cada fase ate ela ser concluida
+    this.interrogacao = achar(core.data.layers, NOME_INTERROGACAO);
+    if (this.interrogacao?.children) this.interrogacao = core.folhas(this.interrogacao)[0];
     this.prepararEstrelas();
 
     this.especiais = new Set([...this.botoes.keys(), personas].filter(Boolean));
@@ -102,6 +108,7 @@ class MenuPrincipal {
 
   prepararEstrelas() {
     this.estrelas = [];
+    this.concluidas = new Set(this.fases.filter(f => Progresso.concluida(f.fase)).map(f => f.fase));
     const e = this.estrela; if (!e) return;
     let novas = 0;
     for (const f of this.fases) {
@@ -112,6 +119,13 @@ class MenuPrincipal {
         k: 1, visivel: !nova, nova, quando: nova ? ESTRELA_ESPERA + ESTRELA_INTERVALO * novas++ : 0, desce: null,
       });
     }
+  }
+
+  // o "?" some quando a fase esta concluida; se a estrela e nova, ele some junto com o aparecimento dela
+  mostrarInterrogacao(f) {
+    if (!this.concluidas.has(f.fase)) return true;
+    const e = this.estrelas.find(q => q.fase === f.fase);
+    return !!e && !e.visivel;
   }
 
   atualizar(dt) {
@@ -169,6 +183,10 @@ class MenuPrincipal {
   desenhar() {
     for (const b of this.botoes.values()) if (b.ancora) this.core.ancorar(b);   // botoes colados na borda da tela
     for (const no of this.core.data.layers) this.desenharNo(no);
+    if (this.interrogacao)                                                      // "?" por cima de cada fase nao concluida
+      for (const f of this.fases)
+        if (this.mostrarInterrogacao(f))
+          this.core.desenhar(this.interrogacao, { cx: f.cx, cy: f.cy, escala: f.k, alpha: f.alpha ?? 1 });
     this.core.desenharParticulas();   // particulas ficam por baixo das estrelas
     for (const e of this.estrelas)
       if (e.visivel) this.core.desenhar(this.estrela, { cx: e.cx, cy: e.cy, escala: e.k });
@@ -176,7 +194,7 @@ class MenuPrincipal {
 
   desenharNo(no) {
     const c = this.core, nome = chave(no.name).trim();
-    if (nome === 'area' || nome === 'estrela') return;
+    if (nome === 'area' || nome === 'estrela' || nome === NOME_INTERROGACAO) return;
     if (this.semHistoria && nomeAprenda(no)) return;
     if (no === this.personas) { if (this.persona) c.desenharCenario([this.persona]); return; }
     const b = this.botoes.get(no);
@@ -189,7 +207,7 @@ class MenuPrincipal {
   }
 
   temEspecial(no) {
-    return no.children.some(f => this.especiais.has(f) || (this.semHistoria && nomeAprenda(f)) || chave(f.name).trim() === 'estrela' || (f.children && this.temEspecial(f)));
+    return no.children.some(f => this.especiais.has(f) || (this.semHistoria && nomeAprenda(f)) || ['estrela', NOME_INTERROGACAO].includes(chave(f.name).trim()) || (f.children && this.temEspecial(f)));
   }
 }
 
